@@ -18123,6 +18123,55 @@ GELAENDE records end up empty - not drawing id 5.
 - New test: **2/2 assertions pass.** Existing coverage re-run: `play: an id that does not fit PROD2
   is refused` (16/16), the two `ScenePicture` sanity tests (both still pass, confirming the new inline
   guard didn't change `apply_island_buildings`'s behaviour for in-range ids).
+
+
+## RENDER-DIRECT-2c — patch the static instance lists on a building change — READY FOR REVIEW (task/RENDER-DIRECT-2c, from task/RENDER-DIRECT-2a's accepted head bf185b2e)
+
+**Step 0 (measured before writing the diff, ORCH III, 2026-11-27):** `resolve_static_instances`
++ `bucket_by_chunk` for one whole island, worst case: Single_01.sze island 0 group 1 (23,706
+objects, 97 chunks) 11.216 ms; `lan5.txt` island 4 group 2 (22,400 objects) 8.894 ms. Both over
+the 1 ms bar, so a plain per-island replace was ruled out; built the value-key diff.
+
+**The sort in the diff is real, not defensive (your question).** `other` is built from a
+`std::set<PlacedObject>` (dedup/sort by `PlacedObject`), but `prepare_objects` then re-filters and
+`std::stable_sort`s the result by painter's order (`x + footprint.w + y + footprint.h, x` -
+iso.cpp) before returning - so `other` itself is in painter's order, not `PlacedObject` order.
+`std::set_difference` needs both inputs sorted by the comparator it is given (`PlacedObject`'s
+own `<`), so sorting a copy of each list's keys is necessary.
+
+**A real bug the element-for-element proof caught, before this went further:** appending newly
+added instances to the end of a touched bucket is not enough - a placed/upgraded object can
+belong *before* a surviving one in painter's order within the same chunk. Fixed: `StaticInstance`
+now also carries `painter_key` (the same formula, computed once at resolve time); any bucket a
+patch inserts into is `stable_sort`ed back into painter's order (tie-broken by `key`, matching
+what `prepare_objects`' own stable_sort ties preserve). The real-island test (below) failed with
+350/211,753 assertions wrong before this fix, 0 after.
+
+**API** (`chunk_instances.hpp`/`.cpp`): `removed_static_instance_keys`, `added_static_instances`,
+`remove_static_instances`, `patch_chunk_instances` (the single efficient entry point - sorts each
+list's keys once, shared by both diffs, rather than calling the two public helpers separately).
+
+**Proof:**
+- Synthetic (`chunk_instances_test.cpp`): place, demolish, upgrade, each: the patched buckets
+  equal a fresh build element for element (`check_buckets_equal`) - **place 2 assertions, demolish
+  2, upgrade 3** (21 total incl. setup), all pass. Upgrade needs no special case (confirmed: it is
+  exactly a removed old key + an added new key at the same tile).
+- Real island, Single_01.sze island 0 group 1 (the worst case from step 0), all three change
+  kinds (`chunk_instances_corpus_test.cpp`, game files): **211,753/211,753 assertions pass**
+  (two real, different, already-static anlage ids the island actually uses, not fabricated).
+- Patch timing (opt-in: `ANNO_MEASURE_CHUNK_INSTANCE_TIME=1`, provisional - the owner had a viewer
+  open for a road test): one change on the same island/group, **5.712 ms**. Better than a full
+  per-island rebuild (11.216 ms) but still over the 1 ms target - dominated by sorting the full
+  23,706-entry list twice (`sorted_keys`), not by resolving the one changed object. Flagging for
+  your call: good enough as "cheaper than a full rebuild," or worth a further pass (e.g. an
+  incremental/maintained sorted index instead of re-sorting the whole list per patch)?
+
+**Gates:**
+- Build: `anno_render_tests` + `anno_app_tests` (msvc Release) - clean.
+- All chunk_instances-related tests, both binaries: pass (regression check on the existing 2a
+  tests too - unaffected by the new `painter_key` field).
+- `cmake/CheckTestNames.cmake`: "test names ok" (fixed a semicolon in both opt-in timing test
+  names that silently ran 0 doctest cases under `ctest -R` - caught running step 0 for real).
 - clang-format 23.1.3: clean on every touched file.
 - `check_unix_warnings.sh` (WSL, GCC13/Clang18): clean, all 4 configs.
 
@@ -18225,3 +18274,260 @@ Hosted CI only, no PC use.
   - **EGM:** `/egm:egm-lite` cannot be run from this session. Its skill is marked user-invoked only, and the Skill tool
     refused it. The packet was already EGM-reviewed by the orchestrator. No reviewer subagents were started.
 - **CI:** see the orchestrator message (run id on the exact head).
+
+- `patch_chunk_instances` does its own sort rather than calling `removed_static_instance_keys`/
+  `added_static_instances`: those each sort both lists again, which would triple the sort cost on
+  the one path where it matters (the ≤1 ms target).
+- Stable-sorted only the chunks a patch actually touched (removal or addition), not every bucket:
+  a removal-only bucket's survivors keep their already-correct relative order, so re-sorting it
+  would be free but pointless; the set of touched chunks is small (place/demolish/upgrade touch
+  one object's reach, at most a couple of chunks) regardless of island size.
+
+READY FOR REVIEW.
+
+## UI-PLANK-1 — the construction plank names the open category — READY FOR REVIEW
+
+UI lane, 2026-11-27. Branch `task/UI-PLANK-1` on cand13 `aeb65424`. Stage A (accepted): `docs/re/ui.md` 2.4 "Banner
+text".
+
+- **Code:**
+  - `data/ui/hud.txt` `plank_text`: pos 783 261, size 241 25, `MainSmall.zei`, `align centre`,
+    `text_section TOOLTIP:BAUMENU_EX`, measured on `r2_construction_public`;
+  - `UiElement::text_section`;
+  - `TexCache::text_line` (Texte.dat sections, read once);
+  - `plank_text_of` and a shared `draw_centred_text`, which `draw_info_content` now also uses;
+  - drawn right after `plankegross` on the CPU and GPU-overlay paths;
+  - public `construction_plank_text`; fact `ui.plank_text` (spaces as `_`).
+- **Behaviour:** the open category's line (tab index = construction.txt `index` - 1). Arming a building or the road
+  leaves it, as the original (the tab handler is its only writer).
+- **Tests:**
+  - `plank text: the open category's TOOLTIP:BAUMENU_EX line` (all eight strings from the real Texte.dat);
+  - `plank text: the live public screen's glyphs are where the GOG shot has them` (441 white pixels, box x 843..962,
+    y 264..277, equal to GOG);
+  - `viewer_wiring_ui_plank` from the default start view: all eight tabs, then the dirt road armed keeps
+    "Squares, Streets".
+- **Failure proofs** (data only, restored after each):
+  - `text_section` pointed at `TOOLTIP:BAUMENUINFO`: the section check and all eight strings fail;
+  - pos y 262: the pixel case fails on y0/y1.
+- **Gates (this PC, msvc Release):**
+  - `run_selected` over hud / ui / construction / selection / `^viewer_wiring_ui_` / the oracle and panel compares /
+    plank / ui transform-layout-placement-layer: 108 selected, 102 executed, 0 failed, 6 skipped (the shot compares
+    without their env vars), `VERDICT: PASS` (`cache/plank-gate-01.log`);
+  - with `ANNO_UI_ORACLE_SHOTS` and `ANNO_UI_ROTATION_SHOTS` set: `ui_panels_match_gog`, `info_panel_gog_compare`,
+    `info_panel_rotation_gog_compare`, `ui_subtabs_compare`, `ui_balance_rows_compare`, `live_screen_matches_oracle`:
+    6/6 PASS (`cache/plank-gate-02.log`);
+  - `ui_window_matches_he` left skipped: it compares the idle HUD only, which this change does not draw on;
+  - WSL GCC 13 / Clang 18: the first run caught an `int` -> `size_t` index in the new test (fixed); re-run clean (453 + 102 files, negative controls fail as expected).
+- **OQs:**
+  - OQ-905 answered (font and position, from the existing GOG shot; no capture needed);
+  - OQ-907 answered from the existing UI-RANGE-1 A capture: per object (the lit/dark boundary follows the tree crowns),
+    so no Wine run was needed for it either;
+  - OQ-904 open (which panel message re-sets the text).
+- **Owner test:**
+
+  ```
+  anno1503 --play data\maps\lan5.txt --game-dir E:\anno1503\game\app --construction-menu on --layout data\ui
+  ```
+
+  Press B, then click through the eight tabs: the plank names each category, and arming a building or the road keeps
+  it.
+
+## UI-KEYS-1 — the original's game keys (F5-F8 speed, P pause, F10 quick-save) — READY FOR REVIEW
+
+UI lane, 2026-11-27. Branch `task/UI-KEYS-1` on main `aeb65424`; plan `docs/orchestration/tasks/ui-keys-1-draft.md`
+(approved, 400 % decision (a), host guard per ORCH III's review).
+
+- **Code (app only, no new sim command):**
+  - runner: `turn_step_ms` (400 % single player = 40 game-ms per 10-real-ms step, ADAPTATION); the runner follows
+    `speed_percent` at the turn boundary;
+  - `speed_issuer()`: the host in single player or when the local seat is the host, else the local player
+    (refused, `NotHost`, as the original's multiplayer SetSpeed `0x1005e230` acts only on the host);
+  - keys: F5-F8 → `SetSpeedCmd` 100/200/400/50 (`speed_key_percent`, AnnoFrame `0x100071b0`); P → pause (Space
+    kept); the opening's Save on F10; the dev tool's previous type P → M;
+  - facts `game.speed`, `game.paused`; script key names m/f6/f7/f8/f10.
+- **Found by the wiring run and fixed (`1e272b85`):** a dev session (`--play` and the opening) could not record the
+  speed keys' command (`format_commands` had no line for `SetSpeedCmd`), so the window exited 1 at quit after F5-F8.
+  Since the turn length now follows the speed, the record must keep it: new line form
+  `turn N speed <issuer> <percent>` in both forms, parsed back (`commands_file.cpp`; `game-shell.md`,
+  `ship-opening.md` §5). The opening test that used `SetSpeedCmd` as its "no line form" example now uses a legacy
+  record.
+- **Gates (this PC, msvc Release; incremental build in the UI-PLANK-1 build tree with this head checked out detached):**
+  - first run (`cache/keys-gate-01.log`, stopped for the owner): 600 passed, 0 failed of 622, all new unit cases
+    passed (that selection was wider than needed);
+  - wiring run before the fix (`cache/keys-gate-02.log`): `ui_keys_gpu` and `opening_session_replay` FAILED on the
+    session record above (every script line had run); `r1_held_publication`, `opening_controls` passed;
+  - after the fix (`cache/keys-gate-03.log`): `viewer_wiring_ui_keys_gpu`, `viewer_wiring_r1_held_publication`,
+    `viewer_wiring_opening_controls`, `opening_session_replay` (opening_sail with F5 then F10, opening_resume,
+    opening_resume2; stage 1's replay with the recorded speed line: 38 checkpoints and 2 outcomes agree), the four
+    UI-KEYS-1 unit cases, the commands-file and ship-start cases: 16 selected, 15 executed, 0 failed, 1 skipped
+    (opt-in measure), `VERDICT: PASS`.
+- **Failure proofs** (one build, restored after; unit runs):
+  - the old F5 save binding restored: the opening-keys case fails (`opening_key_from_sdl(F5)` is Save);
+  - the runner not following the speed: the invariant case fails at 50/200/400 (step and game ms per real ms), and
+    the host case fails (step 10, not 20);
+  - no speed line form: the session round-trip case fails (`format_commands` refuses).
+- **WSL:** on `1e272b85` (`cache/keys-unix-02.log`): GCC 13 and Clang 18 clean on both configurations (453 + 102 files), negative controls caught.
+- **Owner test:**
+
+  ```
+  anno1503 --play data\maps\lan5.txt --game-dir E:\anno1503\game\app --construction-menu on --layout data\ui
+  ```
+
+  Press F8, F5, F6, F7: the game runs at 50 / 100 / 200 / 400 %. P pauses and P resumes. In the ship opening, F10
+  saves and F5 changes the speed.
+- **Open:** OQ-906 (the speed indicator), OQ-908 (P's path to the pause box); the pause box is proposed as UI-KEYS-2.
+
+## UI-PAUSE-1 — the pause box's text and its "Continue game" button — READY FOR REVIEW
+
+UI lane, 2026-11-28. Branch `task/UI-PAUSE-1`: part A `a909e61e` on `task/UI-KEYS-1` `0595a0fe`; part B merges
+`task/UI-PLANK-1` `5a08acd2` (`f32e8009`), then `6d09bdc2`. Packet `docs/orchestration/tasks/ui-pause-1.md`.
+egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_checklist.md` (not in git), baseline
+`0595a0fe`.
+
+> **BLUF:** P's box now reads "Pause!" with a "Continue game" button, pixel-exact against the original's shot, and a
+> click on the button resumes the game. What the original's button handler does was not found within the 1 h limit,
+> so the click and the modal box are labelled assumptions (OQ-908). The P key's address in UI-KEYS-1's draft is now
+> doubtful (OQ-908).
+
+- **Step 1 (read, GOG `AnnoFrame.dll`):** the generic message box (`docs/re/ui.md` §9.4).
+  - Frame vtable `0x1008664c`: slot `+0x70` = `0x1000c6a0` shows it (a descriptor with MESSAGEBOX text indices, mode
+    `[frame+0x16f8]` = 6, the box in `[frame+0x18b8]`); slot `+0xb8` = `0x1000c8c0` closes it; in mode 6, mouse moves
+    go to the box (`0x1000b490` → `0x1003b450`).
+  - The button's own handler was not found within the limit, so the packet's fallback applies.
+  - P's cmd `0x15`/`0x80` toggles a per-tile draw (`0x100054a0`, gated at `0x10005c02` and `0x1000b293`), not the
+    box. That makes UI-KEYS-1's attribution doubtful; it is recorded in OQ-908, and UI-KEYS-1's files are untouched
+    (ORCH III).
+- **Part A (`viewer.cpp`, click path only):** while paused, a press on `pause_button` calls `toggle_pause()`, as
+  `case SDLK_P` does, and every other press is swallowed. `inside_tab` moved above it. Wiring
+  `viewer_wiring_ui_pause_gpu` (`ui_pause.script`):
+  - P;
+  - beside the button (600, 533): still paused;
+  - on the box over the construction tab (790, 200): still paused, `ui.tab` unchanged;
+  - on the button (408, 533): resumed.
+- **Part B:**
+  - Step 4: the label is not in sprite 1513 (0 white pixels in it; 368 in the shot over the button).
+  - Step 5: both strings are glyph-exact in `MainSmall.zei` on `f15_pause` with 0 differing pixels: "Pause!"
+    (MESSAGEBOX 27) at (497, 349), "Continue game" (19) at (350, 523). No wrapping, one line each.
+  - `hud.txt` `pause_text` / `pause_label` with the new key `text_index` (`UiElement::text_index`); `fixed_text_of`
+    plus UI-PLANK-1's `draw_centred_text` in both paused blocks (CPU and GPU overlay).
+  - `ui_dynamic_draw_check.py` row 10 adds the text to its expected image (`with_text`, Texte.dat through
+    `tools/text.py`), plus a second wrong input, the box without its text, over the text rows. Since the live text
+    equals the expected image and the expected text equals the shot, the drawn text matches `f15_pause` exactly.
+- **The UI-PLANK-1 docs repair (found while merging):** `c5e6c432` had cut `docs/re/ui.md` from 1715 to 196 lines
+  (my stage-A commit `8ff63b70`). Fixed on `task/UI-PLANK-1` as `5a08acd2`, and ORCH III verified it. Every commit
+  here was checked with `git diff --numstat` for unintended deletions.
+- **Gates (this PC, msvc Release, built in the UI-PLANK-1 build tree with the head checked out detached; the tree is
+  back on its branch):**
+  - part A (`cache/pause-gate-01.log`): `viewer_wiring_ui_pause_gpu`, `viewer_wiring_ui_keys_gpu`,
+    `viewer_wiring_ui_plank`: 3/3 PASS;
+  - part B (`cache/pause-gate-02.log`): `ui_dynamic_draw_check`, the three wiring cases above, and the hud/layout/plank
+    and `live_screen*` cases: 25 selected, 25 executed, 0 failed, `VERDICT: PASS`. Row 10 matches exactly on 218,380
+    pixels; the controls are rejected (no overlay: 9,296 of 12,130 differ; no text: 1,376 of 20,454);
+  - after the gate, `6d09bdc2` changed only clang-format wrapping and docs; msvc rebuilt clean on it.
+- **Failure proofs (restored after each):**
+  - the resume call removed: `ui_pause` fails at line 18 (`game.paused` 1);
+  - the swallow removed: `ui_pause` fails at line 16 (`ui.tab` becomes `construction`);
+  - the text draw removed: row 10 fails, with 905 pixels differing and the no-text control no longer rejected.
+- **WSL** on `6d09bdc2` (`cache/pause-unix-01.log`): GCC 13 and Clang 18 clean on both configurations (453 + 102
+  files), negative controls caught. clang-format 23.1.3 applied.
+- **Decisions and reasoning:**
+  - `text_index` is a new `hud.txt` key, not `text_section MESSAGEBOX:27`: section names already contain `:` (for
+    example `TOOLTIP:BAUMENU_EX`), so a separate key avoids an ambiguous parse.
+  - The `pause_text` box is centred at x 521, the measured centre, which is 10 px right of the parchment's. The
+    original's text gadget rectangle was not read; that is noted in `hud.txt` and ui.md.
+  - The modal swallow also covers the minimap while paused (the packet's "every other press").
+- **Owner check:**
+
+  ```
+  anno1503 --play data\maps\lan5.txt --game-dir E:\anno1503\game\app --construction-menu on --layout data\ui
+  ```
+
+  Press P: the box reads "Pause!" with "Continue game", as in the original. A click on the box beside the button does
+  nothing; a click on "Continue game" resumes.
+- **Open:** OQ-908 (P's real path, the button handler).
+
+## FLAKE-COORD-STAGE-1 — fix the Windows coordinator-staging race — 2026-11-28 — status: FINISHED
+- Branch: `task/FLAKE-COORD-STAGE-1` at `dc298d2b`, base `origin/main` `b5ee471c`; worktree:
+  `E:\anno1503-worktrees\anno1503-FLAKE-COORD-STAGE-1`.
+- Step 0 (confirm the cause): `E:\anno1503-worktrees\cand12\cache\gates\cand13-full-01.log` shows
+  `F4 (N4)` failing at test #110 (`nohup` error for `anno_budget_coord-208a2c085d5db934`) while
+  `F4 (N3)` (test #109, same binary) did not finish until position 298/2928 — no earlier client had
+  compiled it yet. Matches the packet's three stated criteria.
+- Built: `anno::test::stage_wsl_coordinator()` (`src/test_support/include/anno/test/budget.hpp`,
+  `src/test_support/src/coord.cpp`) factors the compile-once-under-a-mutex step out of
+  `ensure_wsl_coordinator`; it checks `WaitForSingleObject`'s return value before touching the
+  mutex (the prior code ignored it and called `ReleaseMutex`/`CloseHandle` unconditionally), and
+  publishes atomically (compile to `.tmp-<GetCurrentProcessId()>`, `std::filesystem::rename` on
+  success, remove on any failure, so a killed compiler never leaves a partial binary another caller
+  mistakes for complete). `F4 (N4)`'s `wsl_coord_binary()` (`budget_f4_test.cpp`) and `F3 (D2)`'s
+  inline block (`budget_f3_test.cpp`) now call this instead of each computing and compiling their
+  own copy.
+- Failure proofs (scratch worktree `E:\anno1503-worktrees\flake-coord-scratch`, detached at the
+  base `b5ee471c`, holds the "without the fix" binary):
+  - F4(N4): reproduces without the fix; passes with the fix; 10/10 in a loop with the fix.
+  - F3(D2): reproduces without the fix (a foreign-but-protocol-compatible coordinator holds the
+    port so the client-hold never compiles its own); passes with the fix; 10/10 in a loop with the
+    fix.
+  - g++-failure path: Windows ACL deny-write (`icacls ... /deny "...:(OI)(CI)W"`) on `cache/coord/`
+    makes the compile fail; no final binary appears, no leftover `.tmp-*` file, the caller fails
+    with the expected message. Restored after with `icacls ... /remove:d`.
+- Gates: msvc build (full `cmake --build --preset msvc`, not just the test target — an earlier
+  incremental build of only `anno_test_support_tests` was missing the sibling `anno_budget_coord`/
+  `anno_budget_probe` binaries and produced 38 unrelated failures from that, not from this change;
+  rebuilt, then clean) ok; `anno_test_support_tests.exe`, `ANNO_TEST_THREADS=16`: 80/80 test cases,
+  754/754 assertions, `[doctest] Status: SUCCESS!`; clang-format 23.1.3 `--dry-run --Werror` on the
+  4 touched files ok; `tools/check_unix_warnings.sh` (WSL Ubuntu, GCC 13.3 and Clang 18.1.3, viewer+
+  GPU on and viewer without GPU) ok, both negative controls caught as expected.
+- Evidence: failure-proof logs and the g++-failure-path ACL test are in this session's run, not
+  committed (the packet asks for the fix and the three proofs, not a kept artifact).
+- EGM: `cache/egm/flake-coord-stage-1-checklist.md` (uncommitted, this worktree), baseline commit
+  `b5ee471c`. §1 critique sent to the orchestrator before building (no blockers); the orchestrator's
+  packet release stood in for Proceed; §2B/§4 skipped (owner's no-reviewer-subagent rule, the
+  orchestrator's own handover review stands in).
+- Left open / questions for the orchestrator or owner: none. Per-worktree coordinator port bands
+  were explicitly out of scope for this packet; the lock-timeout path is reviewed, not changed.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per standing rule).
+- **CI:** run id on `dc298d2b` — see the orchestrator message for the result.
+
+## HARNESS-GUARD-1 — deletion guard, rule-sync lint, landing on a fixed commit — 2026-11-28 — status: FINISHED
+- Branch: `task/HARNESS-GUARD-1` at `0a8b4eae`, base `origin/main` `d3f7bd3c`; worktree:
+  `E:\anno1503-worktrees\anno1503-HARNESS-GUARD-1`.
+- Built: `tools/orch/docs_integrity.py` (deletion guard: 200+ line cut at 4x+ its added lines, honoured by a
+  `Large-Deletion: <path> - <reason>` trailer in a commit's last paragraph; rule-sync lint over AGENTS.md,
+  CLAUDE.md, TASKS.md, `docs/testing/*.md`) and its self-test `docs_integrity_test.py` (20 cases); CI job
+  `docs-integrity` (`.github/workflows/ci.yml`: `changes` gains a `base` output, `docs-integrity` runs the guard,
+  lint and both test files with `needs: changes` and no `if:`, `gate` adds it to `needs` and never allows it
+  skipped); `tools/orch/land.py` (`rev_refusal`: `--rev` must be a full 40-hex id; `refusal`: ancestry + guarded
+  paths + the guard/lint, before the gh slug lookup; `--allow-ci-change` extended to `docs_integrity.py` and
+  `land.py` itself) and `land_test.py` (10 new cases, no network); the `tools/orch/packet.py` AGENTS.md sentence;
+  the `docs/orchestration/TASKS.md` protected-main bullet.
+- Gates: msvc build n/a (no C++ touched); ctest n/a; clang-format n/a; GCC 13 -O3 n/a; agree.py n/a; asan n/a.
+  `docs_integrity_test.py` 20/20; `land_test.py` 22/22; `ctest_verdict_test.py` 29/29;
+  `run_selected.py --preflight-only` PASS. `tools/test/workflow_test.py`: 15/35 pass, 20 fail — **pre-existing**,
+  confirmed identical on a clean checkout of `origin/main` at `d3f7bd3c` (worktree `hg1-main-check`, removed);
+  exit-code mismatches (e.g. `test_required_assets_fail` expects 6, gets 5), not caused by or related to this
+  packet's files. Not fixed, per the owner rule of 2026-11-28 (never edit a check to make it pass); reported here
+  instead.
+- Evidence: 400-commit replay of the shipped `docs_integrity.check()` over `origin/main`'s first-parent history
+  ending at `b5ee471c` (oldest `507e41a3`): exactly 25 `deletion:` lines in exactly 4 commits — `23885eb3` (21),
+  `3e2bd480` (1), `78d32770` (2), `ff2b844c` (1) — matching the orchestrator's throwaway replay exactly. UI-PLANK-1
+  incident reproduced: `aeb65424..c5e6c432` → `deletion: docs/re/ui.md +1 -1520`; `aeb65424..5a08acd2` (the
+  restore) → none. Negative control: a throwaway commit adding "Use a review subagent" to AGENTS.md was caught
+  (`lint: AGENTS.md banned phrase 'use a review subagent'`), then discarded with `git reset --hard HEAD^` before
+  any push — never pushed. CI run `46138533435` on head `0a8b4eae`: green; `docs-integrity`'s log shows
+  `BASE: d3f7bd3c...` resolved correctly, guard+lint clean, both test files 20/20 and 22/22.
+- Numstat (`git diff --numstat d3f7bd3c HEAD`): `.github/workflows/ci.yml` +42-13; `docs/orchestration/TASKS.md`
+  +18-4; `tools/orch/docs_integrity.py` +150-0 (new); `tools/orch/docs_integrity_test.py` +244-0 (new);
+  `tools/orch/land.py` +61-13; `tools/orch/land_test.py` +100-0 (new); `tools/orch/packet.py` +1-1. No file crosses
+  the 200-line/4x deletion threshold; nothing to explain.
+- For the orchestrator to check: that `refusal()`'s ordering (ancestry, then guarded paths, then guard/lint, all
+  before the gh slug lookup) matches the packet's step 3; that the TASKS.md bullet avoids literally quoting the
+  two banned phrases (it describes them instead, since TASKS.md itself is scanned — my first draft did quote them
+  and would have failed CI on its own commit, caught before push).
+- Left open / questions for the orchestrator or owner: the pre-existing `workflow_test.py` failures above (20 of
+  35 cases) — out of scope for this packet, not previously flagged on this board as far as I can see; worth its
+  own ticket. No other findings.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per standing rule). EGM: §1 critique and §2A
+  checklist at `cache/egm/harness-guard-1-checklist.md` (uncommitted, this worktree), baseline `d3f7bd3c`.
+- **CI:** run `46138533435` on `0a8b4eae` — green (`gate` success; this change touches `.github/` and `tools/`,
+  so the full matrix ran, not the docs-only path; `docs-integrity` ran and passed either way).

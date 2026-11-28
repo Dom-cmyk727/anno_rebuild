@@ -1,4 +1,9 @@
-# ROAD-GHOST-FLICKER-1: the road ghost never shows unshaped pieces, and never shows on the open sea
+# ROAD-GHOST-FLICKER-1: make the road ghost never show unshaped pieces, and never misrender as a wrong-colored patch on open sea
+
+**Why this matters:** the road-placement preview is what a player watches while deciding where to build. It
+flipping between correct and wrong shapes (rows 2, 3 below), or misrendering as a wrong-colored patch instead of
+the correct ghost on open sea (row 13(a) below), makes dragging a road hard to read correctly while it's
+happening.
 
 - **Status:** draft 2026-11-28 by the orchestrator. The owner asked for it ("write the flicker packet", 2026-11-28)
   and confirmed the 7:26 reaction was to the road on the water (report row 12). It needs the owner's
@@ -17,7 +22,8 @@ From the owner's narrated test `road_sea_dock.mp4` (build `main` `d3f7bd3c`, `--
 
 - **Row 2: a single road tile flips its rotation while the pointer moves**, at cursor rotations 0 and 2, not at 3.
   Evidence: `crops/lone_tile_flip_f1609-1611_x2.png`, `crops/lone_tile_flip_rot2_f3857-3859_x2.png`,
-  `crops/lone_tile_rot3_stable_f3647-3649.png`. HE keeps one orientation (`sheets/flick_150_00.png`).
+  `crops/lone_tile_rot3_stable_f3647-3649.png`. The History Edition (HE, the owner's live-test reference build)
+  keeps one orientation (`sheets/flick_150_00.png`).
 - **Row 3: while dragging, the whole path switches to unshaped pieces for some frames** (every tile in the cursor's
   rotation, the corner missing). Over f6920-6949 the shaped path shows in 4 of 30 frames. The hover tile is **constant**
   over f6926-6929 and f6936-6941 while the picture still falls back to unshaped. Evidence: `sheets/road_6920x30.png`,
@@ -25,7 +31,8 @@ From the owner's narrated test `road_sea_dock.mp4` (build `main` `d3f7bd3c`, `--
 - **Row 13(a): valid ghost tiles far out on open sea draw as a sand-coloured patch** in Enhanced water during the
   drag. The owner's "did you see that" (7:26) was this (owner, 2026-11-28). Evidence:
   `crops/sea_road_ghost_f35580-35582_x2.png`, `sheets/flick_436_00.png`. ROAD-WATER-ORDER-1 found a **settled**
-  single-tile hover ghost on a sea tile hidden in Enhanced water, so the patch appears only during the drag.
+  single-tile hover ghost on a sea tile hidden in Enhanced water — a hypothesis, not yet confirmed; step 5 below
+  tests it directly.
 
 ## What the code does today
 
@@ -46,17 +53,60 @@ From the owner's narrated test `road_sea_dock.mp4` (build `main` `d3f7bd3c`, `--
   (viewer.cpp 4476-4482, `GpuCompositor::render`'s `overlay`, `src/render/include/anno/render/gpu.hpp` 613) and,
   on the CPU path, `blend_preview` (viewer.cpp 4898-4905). It is **not** written into the island's tile objects:
   BUILDINGSOBJECTS 10.1 item 9 describes the original. So OQ-775 (the ghost's submerged pass) may apply to road
-  ghosts, which corrects ROAD-WATER-ORDER-1's scope note in OQ-775 (corrected on the board with this packet).
+  ghosts, which revises ROAD-WATER-ORDER-1's scope note in `docs/open-questions.md` OQ-775 (updated on the board
+  with this packet).
 - **What the original does:** it reshapes and draws the ghost in the same frame (`0x1004b7f0`, `0x1004b762`,
   `0x1007cc40`; 10.1 items 7-9). No unshaped frame exists there.
 
 ## Goals and non-goals
 
-- **Goal:** no frame ever draws unshaped road records; the ghost follows the pointer within one sim poll (10 ms), not
-  one turn; the cause of 13(a) is named with evidence and fixed if it is this lag.
-- **Not in this packet:** the lone tile's rotation choice (row 2's owner question: the original's rotation 3 or the
-  panel's rotation; the faithful rule stays until the owner picks); OQ-910 (the rock); OQ-775's fix itself (deferred
-  to RENDER-DIRECT-3); piers (OQ-909); the hitches (rows 5, 7).
+- **Goals:**
+  - no frame ever draws unshaped road records — this holds regardless of whether row 3's second, unfound cause
+    (above) is ever found, since the hold-last-shaped fix is cause-agnostic;
+  - the ghost's answer follows the pointer within one sim poll (10 ms), not one turn — **this latency goal is
+    not shown to be cause-agnostic**: if row 3's second, unfound cause turns out to be a stray/racing publish,
+    it could still violate this goal even after the hold-last-shaped fix; step 3's investigation should confirm
+    or scope this before the goal is called met;
+  - before any shaped answer exists yet for a drag (its very first frame), draw nothing rather than a stale
+    ghost from a previous, unrelated placement;
+  - the cause of 13(a) is named with evidence; it is fixed here only if the cause is this lag, otherwise step 5
+    records it as OQ-775's own finding.
+- **Non-goals (not in this packet):** the lone tile's rotation choice (row 2's owner question: the original's
+  rotation 3 or the panel's rotation; the faithful rule stays until the owner picks); OQ-910 (the rock); OQ-775's
+  fix itself (deferred to RENDER-DIRECT-3); piers (OQ-909); the hitches (rows 5, 7: a drag-frame perf hitch and a
+  construction-UI stall, per `road_sea_dock-report.md` rows 5 and 7 — perf-only, not investigated against this
+  packet's own code paths).
+
+## Alternatives considered
+
+- Client-side prediction/extrapolation of the ghost shape between turns was rejected: `reshape_road_path` needs
+  live sim state (neighbouring placed tiles). The viewer only holds a snapshot from its last matched turn/poll
+  (line 40) — not continuous access fast enough without a probe round-trip — so this is a freshness gap, not a
+  capability gap, but the gap is real either way.
+- A brand-new publish path was rejected in favor of reusing `answer_inspection_while_paused`, to avoid adding a
+  third independent call site. This reduces the surface area around row 3's second, unfound cause rather than
+  fixing a confirmed cause — the candidates named above are themselves unconfirmed.
+- The original's synchronous same-frame reshape-and-draw (above) — the one documented zero-flicker baseline —
+  was not replicated: sim and viewer run on separate threads here, unlike the original, so a same-frame answer
+  would require blocking the viewer on the sim thread every frame.
+
+## Risk and mitigation
+
+- **Risk (frequency):** answering the probe every 10 ms poll instead of once per 100 ms turn means
+  `answer_inspection_while_paused`'s snapshot clone/publish can run up to 10x more often during a drag, from a
+  second control-flow context (running, not just paused) it wasn't written for. Calling it from a second context
+  is itself close to the row 3 candidate cause named above ("another snapshot publish without `road_probe`") —
+  not shown to be free of that interaction.
+  **Mitigation:** step 3's logging (per-frame probe sent / snapshot's probe / publishing site) should explicitly
+  check whether the running-loop's new call recreates or interacts with that candidate cause, not just
+  characterize it in isolation.
+- **Risk (volume):** publish volume/throughput during a drag is not bounded or tested.
+  **Mitigation:** step 4 should add a publishes-per-drag (or per-second) counter with an explicit budget, not
+  only a latency check — latency and throughput are different metrics, and a latency-only check would miss a
+  volume regression.
+- **Risk (no prior answer):** at the very start of a drag, before any shaped answer has matched, "hold last
+  shaped" has nothing to hold.
+  **Mitigation:** draw nothing in that case; step 6's tests should include it as its own case.
 
 ## What to do
 

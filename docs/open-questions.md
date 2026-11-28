@@ -4092,3 +4092,24 @@ avoid a collision once all three stack.
     Ghidra under WSL or Linux, or make one Wine run that presses P and reads `[frame+0x16ec]` and `[frame+0x16f8]`.
   - The button: read the box object's input methods, near `0x1003b450` and its vtable.
 
+## OQ-910: A rock disappears under a road ghost that is Refused, not just an active valid ghost (owner video `pier01.mp4`, 2026-11-28; OPEN, suspected defect not RE'd)
+- **Question:** `Viewer::ghost_update_patch` (`src/app/src/viewer.cpp:3153`, doc comment ~line 914) says it suppresses
+  flag-`0x20` (overlappable) objects "under an active valid / phase-0 unaffordable ghost" — but its early-return
+  guard at line 3159 excludes only `GhostState::Hidden`, not `GhostState::Refused`. Rocks (FELSEN) have flag `0x20`
+  clear (`docs/BUILDINGSOBJECTS.md` 10.2), so `collect_suppressed_object_indices`
+  (`src/app/src/placement_ghost.cpp:246-298`, filters on `flags & 0x20`) should never select one. Is the missing
+  `Refused` exclusion the actual mechanism hiding the rock, or is a separate sprite/depth-sort occlusion the real
+  cause?
+- **What we know:** the owner's recording `E:\1503_test_videos\pier01.mp4` (narrated; title-bar read frame by
+  frame) shows a dirt-road ghost held still over/near a rock's tile (tick 32550→32600, hover tile 1280.564
+  unchanged) whose verdict flips valid→`refused: TerrainRefused` with no cursor movement — itself the already-known
+  one-turn road-probe lag (`road_sea_dock-report.md` findings #2/#3) — and the rock visually disappears from the
+  scene while the ghost (now Refused) sits there, with no commit (money unchanged). HE's own footage
+  (`he_road_to_dock_472_478_484_489.png`, frame 1) shows a rock staying fully visible beside a **valid** ghost, but
+  not in the exact same on-a-rock's-tile scenario, so it supports but does not nail down that this is a genuine
+  rebuild defect.
+- **How to resolve:** add `ghost_ == GhostState::Refused` to the line-3159 guard (or otherwise gate the suppression
+  pass to only valid/phase-0-unaffordable ghosts, per the doc comment) and re-run the same hover against a rock
+  tile to confirm the rock stays visible; if it still disappears, the cause is elsewhere (sprite depth-sort) and
+  this OQ should be re-scoped there.
+

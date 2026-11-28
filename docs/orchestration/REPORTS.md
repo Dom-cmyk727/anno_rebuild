@@ -18531,3 +18531,48 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   checklist at `cache/egm/harness-guard-1-checklist.md` (uncommitted, this worktree), baseline `d3f7bd3c`.
 - **CI:** run `46138533435` on `0a8b4eae` — green (`gate` success; this change touches `.github/` and `tools/`,
   so the full matrix ran, not the docs-only path; `docs-integrity` ran and passed either way).
+
+## ROAD-GHOST-ROCK-1 — new finding only (no fix): a rock disappears under a Refused road ghost — 2026-11-28 — status: REPORTED (not a packet, filing a new OQ for the orchestrator)
+- **BLUF:** the owner directly (not through a packet) asked for a frame-by-frame, pixel-by-pixel review of a new
+  recording, `E:\1503_test_videos\pier01.mp4`, matched to its narration and cross-checked against the HE pier
+  footage already used for `ROAD-WATER-ORDER-1` (separate, already-submitted packet, branch `task/ROAD-WATER-
+  ORDER-1` at `5caa09e3`, CI green — not touched here). The review surfaced one new, reproducible rendering defect
+  and reconfirmed three already-documented ones; filed as **OQ-910** only (`docs/open-questions.md`), no `src/`
+  change, since this is new scope outside any released packet.
+- Branch: `task/ROAD-GHOST-ROCK-1` off `origin/main` `31961ea4`; worktree:
+  `E:\anno1503-worktrees\anno1503-ROAD-GHOST-ROCK-1`.
+- Method: ffmpeg frame extraction (80 fps, the 38-70s window) + faster-whisper narration transcript + a
+  frame-difference scan to flag content-change clusters, then targeted frame/title-bar reads (map/zoom/water-
+  style/tick/game-ms/tool-state/cursor-tile/money/status-text are all printed in the running binary's title bar,
+  read as the primary machine-readable timeline), the same methodology as `road_sea_dock_work/`.
+- **New finding (OQ-910):** a dirt-road ghost held still over/near a rock's tile (title-bar tick 32550→32600,
+  hover tile 1280.564 unchanged) flips valid→`refused: TerrainRefused` with no cursor movement, and the rock
+  visually disappears from the scene while the ghost (now Refused) sits there (money unchanged — no commit).
+  Traced to `Viewer::ghost_update_patch` (`src/app/src/viewer.cpp:3153`): its doc comment (~line 914) says it
+  suppresses flag-`0x20` objects only "under an active valid / phase-0 unaffordable ghost", but the early-return
+  guard at line 3159 excludes only `GhostState::Hidden`, not `Refused`. Rocks have flag `0x20` clear
+  (`docs/BUILDINGSOBJECTS.md` 10.2), so `collect_suppressed_object_indices` (`placement_ghost.cpp:246-298`,
+  filters on `flags & 0x20`) should not select one — the exact final mechanism (this guard vs. a separate
+  sprite/depth-sort occlusion) was not conclusively pinned down; left as OQ-910's own open question, not stated as
+  fact beyond the frame evidence. Cross-checked against `he_road_to_dock_472_478_484_489.png` frame 1 (HE keeps a
+  rock fully visible beside a **valid** ghost, though not the same on-a-rock's-tile scenario) — supports but does
+  not nail down that this is a genuine rebuild defect.
+- **Reconfirmed, not new:** (1) "no pier... it just diminishes" — the valid-prefix of a road drag shrinking as it
+  nears open water with no pier substitution, matching gap-5/OQ-765 (`ROAD-WATER-ORDER-1`'s own finding, same
+  worktree's docs, not re-opened here); (2) the valid→refused flip at a *constant* hover tile reconfirms the
+  already-known one-turn road-probe lag (`road_sea_dock-report.md` findings #2/#3), now reproduced against a
+  stationary tile, not just during an active drag; (3) "the water level is still too low" repeats finding #11
+  (`W4-OPENING-1`). None of these three needed a new OQ.
+- Not evidence of anything: 0:13-0:18 narration ("...driver and passenger in custody...") is unrelated background
+  audio bleed into the recording, not game content.
+- Gates: docs-only; no `src/` build or test run (this report and OQ-910 are the only change). No numstat beyond
+  this file and `docs/open-questions.md` (both additions only, no deletions).
+- Numstat (`git diff --numstat 31961ea4 HEAD`): `docs/open-questions.md` +19-0; `docs/orchestration/REPORTS.md`
+  +<this entry>-0. No deletions anywhere; nothing crosses the deletion-guard threshold.
+- For the orchestrator to check: whether OQ-910 should become its own packet (fix the line-3159 guard, re-test
+  against a rock tile) now or wait; it does not block or modify `ROAD-WATER-ORDER-1`, which stands as already
+  submitted.
+- Time spent / subagents used: no subagents. This was done directly for the owner, who asked outside any packet;
+  EGM §1/§2A not applicable (no build/design decision, a review-and-file-only task).
+- **CI:** not run (docs-only addition, no `src/`/`.github/`/`tools/` touched); orchestrator can run the standard
+  docs-only gate on this branch before merging.

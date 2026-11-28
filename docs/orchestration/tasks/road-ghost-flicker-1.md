@@ -5,12 +5,15 @@ flipping between correct and wrong shapes (rows 2, 3 below), or misrendering as 
 the correct ghost on open sea (row 13(a) below), makes dragging a road hard to read correctly while it's
 happening.
 
-- **Status:** draft 2026-11-28 by the orchestrator. The owner asked for it ("write the flicker packet", 2026-11-28)
-  and confirmed the 7:26 reaction was to the road on the water (report row 12). It needs the owner's
-  `/egm:egm-review` before release.
+- **Status:** reviewed 2026-11-29. The owner had the Windows executor run `/egm:egm-review` on it (5 rounds, stopped
+  by the owner before full convergence; reports in `E:nno1503-worktreesoard\cache\egmoad-ghost-flicker-1\`),
+  and the orchestrator checked the edits. Queued for the Windows executor after UI-PAUSE-2a. The owner asked for it
+  ("write the flicker packet", 2026-11-28) and confirmed the 7:26 reaction was to the road on the water (report
+  row 12).
 - **Lane:** the Windows executor (the UI lane is offline; the change is in `src/app`).
 - **Branch:** `task/ROAD-GHOST-FLICKER-1`, base origin/main.
-- **Size:** one concern (what the road ghost draws between the pointer and the sim's answer), about 2-4 h.
+- **Size:** one concern (what the road ghost draws between the pointer and the sim's answer), about 4-6 h after the
+  review added the hold state, the sea verb, the pixel checker and the app test.
 
 Paths: evidence files are relative to `E:\1503_test_videos\road_sea_dock_work\`; doc and code paths are relative to the
 repository root.
@@ -42,7 +45,7 @@ From the owner's narrated test `road_sea_dock.mp4` (build `main` `d3f7bd3c`, `--
   The sim thread fills the answer in `one_turn` (`src/app/src/play.cpp` 1156, `fill_road_probe` 1441), once per
   `mp_turn_real_ms` = 100 ms (`src/sim/include/anno/sim/clock.hpp` 71). Between turns it answers only while paused
   (`answer_inspection_while_paused`, play.cpp 1629, called at 667). The running loop sleeps in `mp_step_real_ms` =
-  10 ms steps (play.cpp 684-695) without answering.
+  10 ms steps (play.cpp 685-696) without answering.
 - **Until then the unshaped records are drawn.** `road_ghost_previews` (viewer.cpp 3037-3065) draws
   `road_ghost_path_` whenever `road_ghost_shaped_` is shorter than the path. That is rows 2 and 3's first cause: a
   lone straight is reshaped to rotation 3 (`sim::reshape_road_path`, `src/sim/src/road_shape.cpp`; BUILDINGSOBJECTS
@@ -100,55 +103,141 @@ From the owner's narrated test `road_sea_dock.mp4` (build `main` `d3f7bd3c`, `--
   **Mitigation:** step 3's logging (per-frame probe sent / snapshot's probe / publishing site) should explicitly
   check whether the running-loop's new call recreates or interacts with that candidate cause, not just
   characterize it in isolation.
-- **Risk (volume):** publish volume/throughput during a drag is not bounded or tested.
-  **Mitigation:** step 4 should add a publishes-per-drag (or per-second) counter with an explicit budget, not
-  only a latency check — latency and throughput are different metrics, and a latency-only check would miss a
-  volume regression.
+- **Risk (volume):** publish volume/throughput during a drag is not bounded or tested. No evidence in the
+  findings above shows this as an actual problem (unlike unshaped_frames/probe_lost, which are measured in step
+  1) — a volume counter with an arbitrary budget would be complexity ahead of a proven bottleneck.
+  **Deferred, not mitigated here:** if the owner's manual check (Acceptance) or step 6's tests surface a real
+  perf regression, open a follow-up ticket to measure and bound publish volume then, with real numbers instead
+  of a guessed budget.
 - **Risk (no prior answer):** at the very start of a drag, before any shaped answer has matched, "hold last
   shaped" has nothing to hold.
   **Mitigation:** draw nothing in that case; step 6's tests should include it as its own case.
 
 ## What to do
 
-1. **Measure first.** Add a counter fact `tool.road.unshaped_frames`: frames whose drawn road ghost used
-   `road_ghost_path_` while armed with a non-empty path (viewer.cpp 3046). Add `tool.road.probe_lost`: frames where the
-   hover and path are unchanged from the previous frame but `road_probe_matched_` went from 1 to 0. Name both in
-   `docs/ui.md` where the other `tool.road.*` facts are listed.
+1. **Measure first.** `ghost_refresh` has no member carrying state from the previous call to this one (its
+   `prev_draw`/`prev_path_size` locals are snapshotted from the current call's own members, before they're
+   overwritten, not from an earlier frame) — add two new members, `prev_hover_` and `prev_road_probe_matched_`,
+   set at the end of `ghost_refresh` to this call's hover tile and `road_probe_matched_`. Add a counter fact
+   `tool.road.unshaped_frames`: frames whose drawn road ghost used `road_ghost_path_` while armed with a
+   non-empty path (viewer.cpp 3046). Add `tool.road.probe_lost`: frames where `*hover == prev_hover_` but
+   `road_probe_matched_` (set at viewer.cpp 3093) went from `prev_road_probe_matched_ == true` to `false` this
+   call. There is currently no doc indexing `tool.*` dev-script facts (`docs/ui.md` does not exist; the nine
+   existing `tool.road.*` facts — `dragging`, `path`, `ready`, `valid`, `affordable`, `unaffordable`, `drawn`,
+   `commit_matched_preview`, `shaped` — are only named in `viewer.cpp` 3753-3782 and in the `.script` files that
+   read them) — name both new facts as a comment beside that existing block instead of in a doc; a facts-index
+   doc is a separate follow-up, not this packet.
 2. **The script.** Add `tools/test/viewer_wiring/road_ghost_flicker.script` (registered in `src/app/CMakeLists.txt`
    like `viewer_wiring_ui_roads_shape`, CMakeLists 528-540). It arms dirt road 2520 as `ui_roads_shape.script` does,
    then:
-   - moves a single tile across five land tiles at cursor rotations 0, 1, 2, 3 with `hover-land`, **no**
-     `wait fact tool.road.ready` between moves, one frame each;
+   - moves a single tile across five land tiles, one tile per rotation in the order 0, 1, 2, 3, then a fifth tile
+     reusing rotation 3 to confirm it stays stable twice, with `hover-land`, **no** `wait fact tool.road.ready`
+     between moves, one frame each; before each of the four distinct-rotation moves' screenshots and the fifth
+     move's check, `wait fact tool.road.ready == 1` once (this one wait is the screenshot-readiness gate, not a
+     per-move gate — it does not contradict "no wait... between moves," which is about not waiting before the
+     *next move*) so the shaped answer has actually landed, then screenshot; `tool.road.shaped` encodes only
+     `type:rotation`, not coordinates (viewer.cpp 3768-3782), so it reads identically for the fourth and fifth
+     moves if rotation 3 really is stable — the fifth move's stability check is `note fact tool.road.shaped` after
+     the fourth move, then `expect fact tool.road.shaped same` after the fifth (`dev_script.cpp` 943, 963), no
+     screenshot needed. Four screenshots total, matching Acceptance below.
    - drags an L of at least 8 tiles with `ldown-land`, `lmove-land` one tile per frame, then holds still 30 frames;
-   - drags from the island's shore onto open sea with `ldrag_px` or new `lmove-sea` steps (add the verb to
-     `src/app/src/dev_script.cpp` next to `hover-sea` if `ldrag_px` cannot place the end tile), one tile per frame;
-   - reads both counters and takes screenshots of the sea drag at three points.
-   Run it on today's main first and record both counters. Expect `unshaped_frames > 0`.
+   - drags from the island's shore onto open sea: `ldrag_px` cannot do this (it is a single press/motion/release
+     between two fixed pixels, not an incremental walk — `dev_script.cpp` 690-719), so add a new `lmove-sea` verb
+     (next to `hover-sea`, mirroring `lmove-land`'s pattern — `dev_script.cpp` arity list 278-280, dispatch
+     768-800), one tile per frame;
+   - reads both counters and takes three screenshots of the sea drag per water style (shore tile, mid-drag over
+     sea, drag's final settled tile; six screenshots total across both styles, step 5 below).
+   Run it on this packet's own branch right after steps 1-2 land, before step 4's fix (the owner's narrated-test
+   build, `d3f7bd3c` at line 20, is the video evidence's provenance only — the counters and `lmove-sea` verb don't
+   exist on `origin/main` itself, so this pre-fix baseline can only run once they're added here) and record both
+   counters. Expect `unshaped_frames > 0`; if it comes back 0, the script isn't reproducing rows 2/3 and needs
+   fixing before continuing.
 3. **Find the second cause** (only if `probe_lost > 0`): log per frame the probe sent, the snapshot's probe and which
    site published the snapshot (`one_turn` or `answer_inspection_while_paused`). Name the cause with the log lines.
-   Fix it if it is in `play.cpp` or `viewer.cpp`; otherwise stop and report.
+   Fix it if it is in `play.cpp` or `viewer.cpp`; otherwise stop and report. **Unconditionally after step 4
+   lands** (regardless of whether this step found and fixed a cause, or stopped and reported), re-run this same
+   logging once more specifically to check whether the running-loop's new call (step 4) recreates or interacts
+   with the candidate cause named here ("another snapshot publish without `road_probe`") — keep the logging only
+   for this re-run, then remove it; it is not meant to ship.
 4. **The fix:**
-   - **Answer between turns.** In the running loop's wait (play.cpp 684-695), answer a changed probe before sleeping,
-     with the same function the pause uses. The sim's state is only read, never changed, so turns, checksums and
-     replays stay the same; show that with the existing determinism tests (step 6).
-   - **Never draw unshaped records.** While a new answer is pending, keep drawing the last matched shaped ghost (its
-     records and count) instead of `road_ghost_path_`. Before the first answer of a drag, draw nothing.
-   - Run the script again: both counters must be 0.
+   - **Answer between turns.** In the running loop's wait (play.cpp 685-696), answer a changed probe before
+     sleeping, with the same function the pause uses (`answer_inspection_while_paused`, which also answers the
+     current inspection and build probes, not just the road probe — calling it unpaused means those two also get
+     answered on every running-loop poll instead of only while paused; not a goal of this packet, but note it as
+     an accepted side effect in the report rather than leaving it undiscovered). The sim's state is only read,
+     never changed, so turns, checksums and replays are *expected* to stay the same; step 6 adds one new test
+     case that checks this for the running-loop path specifically (not a claim that every sim test re-verifies
+     it generally — those tests were already passing and are expected to keep passing unchanged, per Acceptance).
+   - **Add the state the hold needs.** `road_ghost_path_` is overwritten with the fresh hover's path on every
+     call (viewer.cpp 3080), before any comparison could run, and nothing today stores the path/probe a
+     currently-held `road_ghost_shaped_` corresponds to. Add a new member `road_ghost_shaped_path_` (the
+     `RoadPathProbe` or path the held `road_ghost_shaped_` was validated against), set only when
+     `snap->road_probe->probe == probe` is true (next to the existing assignment at viewer.cpp 3089-3090), never
+     overwritten on a mismatch.
+   - **Fix the clear that currently defeats this.** `ghost_refresh` (viewer.cpp 3086) unconditionally runs
+     `road_ghost_shaped_.clear();` before checking whether the snapshot matches — change this so a mismatch no
+     longer clears `road_ghost_shaped_` or the new `road_ghost_shaped_path_`.
+   - **Never draw unshaped records.** Each call, compare this frame's freshly rebuilt `road_ghost_path_` (from
+     `road_preview_placements(*hover)`, viewer.cpp 3080-3081) against `road_ghost_shaped_path_`. While a new
+     answer is pending and they're equal, keep drawing `road_ghost_shaped_` (its records and count) instead of
+     `road_ghost_path_` — this also means `road_ghost_previews`'s shaped-vs-unshaped selection (the size
+     comparison at viewer.cpp 3046) must switch to this path-equality check instead. The moment they differ (tile
+     moved, or cursor rotation changed the path shape), treat the held answer as unrelated, clear it, and draw
+     nothing (same rule as "before the first answer of a drag"); the verdict/plan path (viewer.cpp 3092-3108)
+     runs with no verdict on that frame, same as today's "no match" case — no change needed there.
+   - Add a new fact `tool.road.drawn_shaped`: 1 for a frame that drew `road_ghost_shaped_` (held or fresh) per
+     the rule above, 0 otherwise — distinct from `tool.road.drawn` (counts any preview, shaped or unshaped) and
+     from `tool.road.shaped` (now populated whenever `road_ghost_shaped_` is non-empty, including held-but-
+     unrelated frames, so it alone can't confirm what was actually drawn). Run the script again: `unshaped_frames`
+     must be 0 and `tool.road.drawn_shaped == 1` for at least one frame per continuous hover-without-tile-change
+     span; `probe_lost`'s target depends on step 3 (Acceptance, below) — this step does not require it to reach
+     0 on its own.
 5. **13(a), the sea patch.** With the fix in, repeat the sea drag in Enhanced and in Original water (`--water
-   original|enhanced`, `src/app/src/cli.cpp`).
-   - **No patch in any frame:** 13(a) was the lag. Record it in OQ-775's scope note.
-   - **Patch still there:** the overlay's submerged pass is the cause (OQ-775). Do not fix it here. Record in OQ-775
-     that road ghosts reach it, with the screenshots, and stop that finding.
-6. **Determinism and old tests.** The change to `play.cpp` must leave every sim test unchanged. Run the gates below.
+   original|enhanced`, `src/app/src/cli.cpp`), under the CPU render path (`SDL_VIDEODRIVER=dummy`, the script
+   harness's default), which exercises `blend_preview` (viewer.cpp 4898-4905) — *a* path the ghost overlay draws
+   through on this build, not verified here against the separate GPU compositor overlay path (viewer.cpp
+   4476-4482); if the owner's manual check (Acceptance) later shows a GPU-only discrepancy, that's a follow-up,
+   not this packet. Add a companion Python checker, `tools/test/viewer_wiring/road_ghost_flicker_pixel_check.py`
+   (same pattern as the existing pixel-check scripts registered at CMakeLists.txt 521-540), that takes each of
+   the three per-style screenshots (not a continuous per-frame sample — the script only captures three points per
+   style), averages RGB over the ghost's screen rect in each, and compares against a reference sand-color sample
+   averaged once from the existing evidence crop (`crops/sea_road_ghost_f35580-35582_x2.png`) using the same
+   method: a Euclidean RGB distance under 30 (chosen to tolerate anti-aliasing/compression noise while still
+   rejecting a genuinely different color; tune against the evidence crop if it over- or under-fires) to that
+   reference counts as "patch" in that screenshot, at or above it counts as "no patch."
+   - **No patch in any frame:** treat the lag as the cause (no further confirmation planned beyond this test).
+     Record it in OQ-775's scope note.
+   - **Patch still there:** the lag is not the (sole) cause; record this as evidence toward OQ-775's submerged-pass
+     hypothesis (still not confirmed by this alone) rather than as a settled cause. Do not fix it here. Record in
+     OQ-775 that road ghosts reach it, with the screenshots, and stop that finding.
+6. **Determinism and old tests.** `PlayRunner` (the class holding the running loop and `answer_inspection_while_paused`)
+   is an app-layer class (`src/app/include/anno/app/play.hpp`, defined in `play.cpp`), not sim-layer, so
+   `anno_sim_tests` cannot reach it — add the new case to `src/app/tests/play_test.cpp` (not `play_load_test.cpp`,
+   which is for scenario loading, not runtime polling): run the running (non-paused) loop's per-poll path with a
+   changed probe and confirm that `PlayRunner::state_hash()` (`play.hpp` 575, the world's own hash; `PlaySnapshot`
+   carries no checksum) after N turns is identical with and without the extra answers, and that the answer equals
+   the paused-path answer for the same input, since no such case exists today. Separately, every *sim* test (`anno_sim_tests`) must stay unchanged,
+   since the sim's own state and code are untouched. Also add the no-prior-shaped-answer case to the script: on
+   a drag's very first frame, before any probe has matched (`tool.road.drawn_shaped == 0` and no screenshot
+   content), draw nothing — check this via the fact, not only a screenshot, since step 4's running-loop answer
+   could in principle land within the same poll and isn't otherwise guaranteed not to. Run the gates below.
 
 A stop ends only its own finding; the others are still worked through.
 
 ## Acceptance
 
-- `tool.road.unshaped_frames == 0` and `tool.road.probe_lost == 0` in the new script, with the before-fix numbers in
-  the report.
-- The lone tile shows one orientation at every cursor rotation (the reshaper's rotation 3): three screenshots.
-- 13(a): which outcome of step 5, with screenshots of both water styles.
+- `tool.road.unshaped_frames == 0` in the new script, with the before-fix number in the report, **and**
+  `tool.road.drawn_shaped == 1` for at least one frame per continuous hover-without-tile-change span (the shaped
+  ghost positively confirmed drawn, not merely absent, per step 4's last bullet).
+- `tool.road.probe_lost == 0` **only** when step 3 confirms and fixes the second cause; if step 3 stops and
+  reports instead (line 154), record the before/after `probe_lost` count in the report rather than requiring it
+  to reach zero. (This is the sole acceptance line for `probe_lost`; step 4's own bullet does not also require
+  it unconditionally.)
+- The lone tile shows one orientation at every cursor rotation (the reshaper's rotation 3): four screenshots (one
+  per rotation 0, 1, 2, 3).
+- The first frame of a drag, before any probe has matched, draws nothing (step 6's added case): one screenshot.
+- 13(a): which outcome of step 5, with six sea-drag screenshots (shore tile, mid-drag, settled — three per water
+  style, both styles).
 - Changing any existing test, oracle or spec to pass is out of scope (owner rule 2026-11-28). Existing scripts that
   `wait fact tool.road.ready == 1` must still pass unchanged.
 - **Gates:**
@@ -157,14 +246,22 @@ A stop ends only its own finding; the others are still worked through.
   - `tools/check_unix_warnings.sh` in WSL;
   - clang-format 23.1.3;
   - hosted CI on the exact head.
-- **Owner check:** the owner drags roads in the viewer, on land and onto the sea, before landing.
+- **Owner check:** the owner drags roads in the viewer, on land and onto the sea, before landing — no flicker
+  between shaped and unshaped pieces at any point during the drag, and (only if step 5 landed on "No patch in
+  any frame") no wrong-colored patch where a valid ghost should show; if step 5 instead stopped on "Patch still
+  there" (deferred to OQ-775), the owner check isn't expected to show a fix for that case.
 - The report is appended to `docs/orchestration/REPORTS.md` under the 2026-11-28 owner rules (numstat line, no check
   edited to pass, at most 2 fix rounds).
 
 ## Files
 
-- `src/app/src/viewer.cpp` (counters, last-shaped hold), `src/app/src/play.cpp` (answer between turns),
-  `src/app/src/dev_script.cpp` (only if `lmove-sea` is needed), `src/app/CMakeLists.txt`,
-  new `tools/test/viewer_wiring/road_ghost_flicker.script`.
-- `docs/ui.md` (the facts), `docs/BUILDINGSOBJECTS.md` 10.1 (the ghost now follows the pointer without an unshaped
-  frame), `docs/open-questions.md` (OQ-775), `docs/orchestration/REPORTS.md`.
+- `src/app/src/viewer.cpp` (counters, `prev_hover_`/`prev_road_probe_matched_`, the new `road_ghost_shaped_path_`
+  member, the `ghost_refresh` clear-on-mismatch fix, last-shaped hold), `src/app/src/play.cpp` (answer between
+  turns), `src/app/src/dev_script.cpp` (the new `lmove-sea` verb), `src/app/CMakeLists.txt`,
+  new `tools/test/viewer_wiring/road_ghost_flicker.script`,
+  new `tools/test/viewer_wiring/road_ghost_flicker_pixel_check.py` (step 5's patch detection),
+  `src/app/tests/play_test.cpp` (step 6's running-loop determinism case).
+- `docs/BUILDINGSOBJECTS.md` 10.1 item 9 (the road ghost now follows the pointer without an unshaped frame — add
+  this as a new sub-point under item 9, which currently only describes the original; already covered in steps 1
+  and 4 above, text written once the fix is verified), `docs/open-questions.md` OQ-775 (step 5's outcome),
+  `docs/orchestration/REPORTS.md`.

@@ -4010,6 +4010,11 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
   through Original's checkerboard - the expected coverage, not this gap. This OQ stays scoped to building ghosts;
   road-ghost visibility while the answer is unsettled is report finding 13(a)'s likely cause, tracked as the UI
   lane's existing road-ghost flicker finding (report rows 2, 3), not this OQ.
+- **Correction (orchestrator, 2026-11-28):** the scope check above describes the original's road ghost (10.1 item 9 is
+  D, `AnnoFrame`). In the rebuild the road ghost is **not** written into the island: `Viewer::road_ghost_previews`
+  puts it into the frame's `overlay` sprite list with the building ghost (`src/app/src/viewer.cpp` 4476-4482;
+  `blend_preview` on the CPU path, 4898-4905). So this OQ may apply to road ghosts too. ROAD-GHOST-FLICKER-1 step 5
+  decides it: a sea patch that stays after the unshaped frames are gone is this gap.
 
 ## OQ-776: Picture ids above kPictureAnlageIds (4095) - deferred to RENDER-DIRECT-3 (PICTURE-IDS-1, 2026-11-27; DEFERRED)
 - **Question:** Can the picture draw an Anlagen/sim type id above 4095 (the 12-bit field a PROD2 item's id occupies, `formats::insel::PlacedObject::parse`'s own mask, the original file layout) without widening a PROD2-shaped object source?

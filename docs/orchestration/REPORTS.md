@@ -18531,3 +18531,76 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   checklist at `cache/egm/harness-guard-1-checklist.md` (uncommitted, this worktree), baseline `d3f7bd3c`.
 - **CI:** run `46138533435` on `0a8b4eae` — green (`gate` success; this change touches `.github/` and `tools/`,
   so the full matrix ran, not the docs-only path; `docs-integrity` ran and passed either way).
+
+## ROAD-WATER-ORDER-1 — roads on the shore and on water follow the original's rule — 2026-11-28 — status: FINISHED (docs-only)
+- Branch: `task/ROAD-WATER-ORDER-1`, base `origin/main` `31961ea4`; worktree:
+  `E:\anno1503-worktrees\anno1503-ROAD-WATER-ORDER-1`.
+- **BLUF:** both findings closed with no render or sim change. (b) (the almost-invisible shore road) is the
+  original's own rule, not a coverage bug: HE substitutes pier pieces for a road dragged down a declining shore,
+  and piers are `Unsupported` here (gap 5) — the pier gate settled it, step 2/3 never reached. (a) (the open-sea
+  ghost) is correctly territory-gated; the settled/shaped ghost is correctly covered by Enhanced water, same as a
+  committed road; the visible patches in the owner's video most likely come from the already-known road-ghost
+  flicker (report rows 2, 3, UI lane), not a new render gap or OQ-775 (which is scoped to building ghosts, not
+  roads — confirmed, not just asserted).
+- **Step 1, the pier gate (closes finding (b)):** read `road_sea_dock-report.md` in full before concluding
+  anything (the advisor flagged that I had jumped to "closed" from the packet's hypothesis alone). The HE sheet
+  `sheets/he_road_to_dock_472_478_484_489.png` (472 s ghost, 478 s placed, 484 s road continuing inland) shows the
+  drag laying wooden pier pieces the entire way down the slope and across the water to the existing dock, reverting
+  to ordinary dirt road only once the ground is flat again. The rebuild's own committed road in finding (b)
+  (`sheets/fisher_road_440_446_448_509.png`) sits on exactly that kind of declining shore slope down to the
+  waterline. So (b) is the original never placing a flat road decal there at all, matching the owner's own
+  narration ("as soon as the ground ... starts declining towards the shore, the regular road turns into a dock").
+  Docs: `docs/BUILDINGSOBJECTS.md` gap 5 (new evidence) and 10.1 item 6 (a scoping sentence so the flat-piece-on-
+  territory-sea rule in item 6 and the declining-shore pier substitution in gap 5 do not read as contradicting each
+  other); `docs/render/depth.md` §2.3 (one sentence: a road decal below the plane on a declining shore is not a
+  case the original leaves to the submerged-coverage rule); `docs/open-questions.md` new OQ-909 (which code makes
+  the substitution is unread — H-tagged, handed to its own future packet, piers are gap 5/G8, not re-opened here).
+- **Step 4, the ghost (finding (a)):** reused the two sea tiles `tools/test/viewer_wiring/ui_status_island.script`
+  already establishes — (1050, 442) is sea inside island 1's own rectangle (1048..1303 x 440..695,
+  `hud.status.island == 1`), (1000, 320) is open sea outside any rectangle (`hud.status.island == sea`) — rather
+  than guess the owner's exact world tile from the video. A scratch probe (`cache/egm/road_water_ghost_probe.script`,
+  uncommitted) arms dirt road 2520 and hovers both tiles with no button held (matching the owner's own frame
+  evidence, where each frame shows one new single-tile ghost, not a growing path), giving the sim 5 frames to
+  settle its road-probe answer before each screenshot:
+  - **Territory:** outside (1000, 320) refuses with the yellow 1x1 box in both water styles; inside (1050, 442) is
+    valid (no refusal) in both styles. The sim's territory gate is faithful, not a bug.
+  - **The drawing, in-territory valid ghost:** fully hidden in Enhanced water (pixel search over its screen area,
+    max deviation from open water 68, noise level); faintly visible through Original's checkerboard (max deviation
+    284, a measurable tan tint). That is the expected coverage (`Chunk::submerged`, `depth.md` §2.3), the same
+    mechanism a committed road uses — roads are written into the island's own tile-object data and drawn by the
+    ordinary `ScenePicture` path (`docs/BUILDINGSOBJECTS.md` 10.1 item 9), not through the separate building-ghost
+    overlay `patch_submerged_fs` that OQ-775 is about. Updated OQ-775 with this scope note (a road's settled ghost
+    does not reach that pass); no change to OQ-775's deferral.
+  - **Not reproduced live, named instead:** the owner's video shows the valid far-out ghost as a visible sand patch
+    in Enhanced water during what reads as an active fast drag (12-25 ms between frames, one new ghost tile per
+    frame), not a settled single-tile hover. That is most likely the already-documented one-turn lag between the
+    pointer and the sim's road-probe answer (the report's own root-cause note for findings #2/#3: an unshaped
+    preview draws while the matched answer is pending, bypassing the shaped/covered path). A live fast multi-tile
+    drag onto open sea was out of this packet's scripted reach (no `ldown-sea`/`lup-sea` verb exists in
+    `dev_script.cpp`, only `hover-sea`). Named as the UI lane's existing road-ghost flicker finding (report rows 2,
+    3), per the packet's own instruction, not fixed here.
+- **Build used:** this worktree's own msvc build (`cmake --build --preset msvc --target anno1503`). The only
+  build already on hand at the same base (`31961ea4`, in the main worktree) was stale — dated Oct 27 against
+  `cli.cpp`'s Nov 21 commit, and failed to parse `--play` at all — caught before trusting its output, so this
+  worktree was configured and built fresh instead.
+- Gates: no `src/` or registered test file touched (docs-only; the scratch probe script is uncommitted, in
+  `cache/`), so clang-format/WSL-warnings/ctest are not applicable to this packet's tracked diff. The msvc app
+  build above compiled clean with no code changes of its own.
+- Numstat (`git diff --numstat 31961ea4 HEAD`): `docs/BUILDINGSOBJECTS.md` +4-1; `docs/open-questions.md` +29-0;
+  `docs/render/depth.md` +3-0. No deletions, nothing near the 200-line/4x threshold.
+- For the orchestrator to check: that the gap-5/item-6 scoping note reads as non-contradictory; that OQ-775's new
+  scope note is accurate (road ghosts never reach `patch_submerged_fs`); whether the road-ghost flicker
+  (rows 2, 3) should now explicitly list finding 13(a) as one of its symptoms when that packet is written.
+- Left open / questions for the orchestrator or owner:
+  - **Row 12:** was the owner's "did you see that" (7:26) the waterline moving on the gravel, or the road ghost on
+    the water? Not resolved here (outside this packet's scope; the report itself could not tell from frames
+    alone).
+  - **OQ-909** (which code substitutes the pier pieces) is open, handed to its own future packet alongside the
+    rest of row 14's research (piers, gap 5/G8).
+  - The road-ghost flicker (report rows 2, 3) likely also explains finding 13(a)'s visible patches; not confirmed
+    live, and not this packet's fix to make.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per standing rule). EGM: §1 critique (via the
+  advisor, before any doc edit) and §2A checklist at `cache/egm/road-water-order-1-checklist.md` (uncommitted,
+  this worktree), baseline `31961ea4`.
+- **CI:** not yet run — docs-only change, no `src/`/`.github/`/`tools/orch/` touched, so CI should take the
+  docs-only path; will report the run id once pushed.

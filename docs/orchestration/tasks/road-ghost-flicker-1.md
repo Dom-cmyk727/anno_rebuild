@@ -6,7 +6,7 @@ the correct ghost on open sea (row 13(a) below), makes dragging a road hard to r
 happening.
 
 - **Status:** reviewed 2026-11-29. The owner had the Windows executor run `/egm:egm-review` on it (5 rounds, stopped
-  by the owner before full convergence; reports in `E:nno1503-worktreesoard\cache\egmoad-ghost-flicker-1\`),
+  by the owner before full convergence; reports in `E:\anno1503-worktrees\board\cache\egm\road-ghost-flicker-1\`),
   and the orchestrator checked the edits. Queued for the Windows executor after UI-PAUSE-2a. The owner asked for it
   ("write the flicker packet", 2026-11-28) and confirmed the 7:26 reaction was to the road on the water (report
   row 12).

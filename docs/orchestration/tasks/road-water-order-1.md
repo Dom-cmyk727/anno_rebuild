@@ -35,7 +35,7 @@ the waterline at the fisher's hut, so the owner check asks.
   pixel whose depth in the buffer lies behind the plane. A road decal leaves the terrain's depth there, so a road
   pixel over terrain below H is marked and covered, as in the original.
 - **So the expected difference is only the strength of the cover:** in Enhanced water, our capped-alpha pass plus
-  `object_in_water`'s foam line, against the original's 50 % checkerboard. Classic water reproduces the original's
+  `object_in_water`'s foam line, against the original's 50 % checkerboard. Original water (`--water original`) reproduces the original's
   checkerboard.
 
 **Candidate causes of (b), to tell apart:**
@@ -51,11 +51,12 @@ the waterline at the fisher's hut, so the owner check asks.
 territory (`docs/BUILDINGSOBJECTS.md` 10.1 item 6). So a road on water is not by itself a bug.
 
 **(a) is undecided between two causes:**
-- OQ-775: the ghost-patch pass draws no sea over submerged pixels in Enhanced water, so the seabed shows through.
-  It is deferred to RENDER-DIRECT-3, not part of 3a.
-- Or this packet's rule.
+- OQ-775 (`patch_submerged_fs`, CAND12-PATCH-SUB-1): the ghost-patch pass draws no sea over submerged pixels in
+  Enhanced water, so the seabed shows through. It is deferred to RENDER-DIRECT-3, not part of 3a.
+- Or the general coverage of the candidates above.
 
-The same ghost in classic water decides which.
+The same ghost in Original water decides which: there `patch_submerged_fs` runs (it discards only in Enhanced,
+`src/render/shaders/gpu.wgsl` line 976).
 
 **Out of scope:** the 5-of-8 stop is the ROADS-2b refusal of a re-shaped slope piece on water. It is an ADAPTATION
 until OQ-765 is read.
@@ -66,7 +67,7 @@ until OQ-765 is read.
   the work is handed to the packet that owns it.
 - **Non-goals:**
   - the water level and the pier piles (row 11, the owner's request to raise the water);
-  - classic water's stepped edges (row 11b);
+  - Original water's stepped edges (row 11b);
   - the waterline moving at the fisher's hut (row 12);
   - roads turning into pier pieces (row 14, research first). This packet only records whether that is the cause.
 
@@ -78,70 +79,117 @@ until OQ-765 is read.
 
 ## Risks
 
-- **A shade change reaches more than roads.** It changes every H decal under the plane, fields and ground pieces
-  included, not only roads.
-- **The pier-pole case** (WATER-SUBMERGED-1) must not change.
-- **CPU and GPU must stay equal.**
+- **A shade change reaches every submerged pixel in Enhanced water**, pier poles and every flat decal under the plane
+  included (fields, ground pieces), not only roads. An H-only shade is an option to show the owner, not a default.
+- **The pier poles must stay covered** (WATER-SUBMERGED-1). That test only checks that the cover is drawn, not how it
+  looks.
+- **CPU and GPU are equal only in Original water.** The CPU paths draw the second sea pass only there
+  (`src/render/src/frame.cpp` 986-988, `src/render/src/scene.cpp` 1791-1793) and have no `object_in_water`. Enhanced's
+  cover is GPU-only.
 - **Scene digests may move.**
 - **The look is the owner's decision.** Enhanced water's shade is this project's own design, not the original's, so a
   change to how it looks is the owner's to decide; present it, do not choose it.
 
 ## What to do
 
-0. **Tell the candidates apart** on the committed road of (b):
-   - run with `GpuLimits::submerged_over_objects` off and on;
-   - with `GpuLimits::object_waterline` off and on;
-   - with `--depth off` (`Scene::depth_test`);
-   - with `--water classic` and `--water enhanced`.
-   - Confirm from the data that the road frames are `RGBAH`.
-   - Record which candidate it is.
-1. **The pier gate (candidate 4).**
-   - **How:** HE is the History Edition of the game, the reference for live tests (owner rule 2026-11-16). In HE, drag
-     a dirt road down the same kind of shore slope below the waterline, and capture the result at one zoom.
-   - **If HE lays pier pieces, or will not leave a dirt road below the waterline:** record that in
-     `docs/render/depth.md` §2.3 and in `docs/BUILDINGSOBJECTS.md` gap 5, close (b) as part of the row-14 research, and
-     stop (b) without a render change. That is a valid, complete outcome. Step 3 still runs.
-2. **The shade (candidate 1, only if step 1 did not stop (b)):**
-   - compare our classic water with the original's checkerboard on a pixel level, against a GOG Wine capture or the
-     CPU reference (HE is scaled, so use it qualitatively only);
-   - for Enhanced water, show the owner the current shade and one alternative, and implement the one the owner picks.
-   - Candidates 2 and 3: if step 0 shows one of them, fix it at its rule and say so.
-3. **The ghost (a):**
-   - **Is the tile inside the territory?**
-     - outside the territory, the sim accepting it is a sim bug: report it, do not fix it here;
-     - inside the territory with a straight piece, it is faithful and is drawn by this packet's rule;
-     - if it is only the unshaped ghost drawn while the road probe is unanswered, it belongs to ROAD-GHOST-FLICKER-1
-       (UI lane).
-   - **The drawing:** decide OQ-775 against this packet's rule with the same ghost in classic water. If it is OQ-775,
-     leave it to RENDER-DIRECT-3 and say whether this packet's findings change OQ-775.
-4. **What a stop stops.** A stop in step 0, 1 or 3 ends only that branch. The other finding is still worked through.
+1. **The pier gate first, from the evidence on hand.**
+   - Report row 14 already shows HE turning a road dragged down a shore into pier pieces:
+     `sheets/he_road_to_dock_472_478_484_489.png` (472 s ghost, 478 s placed, 484 s road continuing inland). HE is the
+     History Edition of the game, the reference for live tests (owner rule 2026-11-16, `docs/orchestration/TASKS.md`).
+   - **Check that sheet:** does HE lay pier pieces where (b)'s road runs below the waterline?
+   - **If yes:**
+     - record in `docs/BUILDINGSOBJECTS.md` gap 5 and 10.1 that the original's road drag lays pier pieces there, so
+       it never leaves a dirt road below the waterline on a shore slope;
+     - add one sentence to `docs/render/depth.md` §2.3 that a road decal below the plane does not occur in the
+       original;
+     - close (b) as part of the row-14 research, with no render change, and go to step 3.
+   - **If the sheet cannot decide it:** ask the orchestrator for an HE capture by the owner. Name the shore (the lan5
+     fisher's-hut shore of (b)) and the zoom. Continue with step 2 meanwhile.
+2. **Tell the candidates apart** (only if step 1 did not close (b)):
+   - **The scene:** the viewer-wiring harness on lan5, as `viewer_wiring_ui_roads_shape` does
+     (`tools/test/viewer_wiring.py` with `tools/test/viewer_wiring/ui_roads_shape.script`; registered in
+     `src/app/CMakeLists.txt`). Add a script `tools/test/viewer_wiring/road_water.script` that drags a road from land
+     down to the waterline at the fisher's-hut shore of (b), commits it, and takes screenshots. Take the GPU and CPU
+     pair with `tools/test/roads_shape_pixel_check.py --renderer cpu|gpu`.
+   - **The switches:**
+     - `--depth on|off` and `--water original|enhanced` are CLI flags (`src/app/src/cli.cpp`).
+     - `GpuLimits::submerged_over_objects` and `GpuLimits::object_waterline` have no runtime control. Toggle them in a
+       new case in `src/render/tests/gpu_test.cpp`, next to the WATER-SUBMERGED-1 case (lines 1480-1564). Render the
+       shore tiles of the scene there. `object_waterline` acts only in Enhanced water on the GPU.
+   - **Toggle one switch at a time from the default.** Read the result:
+
+     | The road shows when | Candidate |
+     |---|---|
+     | `submerged_over_objects` is off (Enhanced) | 1, the cover |
+     | `--water original` gives the original's checkerboard and the road shows through it | 1, Enhanced's shade only |
+     | only `--depth off` shows it, and `submerged_over_objects` off does not | 2, hidden by its slope (OQ-026) |
+     | `object_waterline` is off | the foam line (part of 1) |
+     | none of these | 3, the pass order: stop and report |
+
+   - **Confirm the road format:** the road frames are `BSH_RGBAH` (`docs/re/annodisplay.md` line 70,
+     `docs/render/depth.md` §2.2). Quote the `format=` of the road entries' frames from `tools/figuren.py` (it prints
+     each frame's format) for ids 2500-2503 and 2520-2524.
+3. **The fix, by candidate:**
+   - **Candidate 1, Original water:** compare our cover over the road with the original's 50 % checkerboard against
+     a GOG Wine capture of a covered pixel area (the Wine runner, `docs/testing/`). The bar is the same pixels within
+     ±2 per channel. Fix only a mismatch.
+   - **Candidate 1, Enhanced water:**
+     - The current cover is `sea_shade(pos, true)` at alpha `0.7 * (1 - piece.transparent)`
+       (`src/render/shaders/gpu.wgsl` 917-918).
+     - Show the owner three screenshots of the scene: today's alpha 0.7; Original water's checkerboard drawn in
+       Enhanced; and an alpha of 0.5.
+     - Implement the owner's pick. Change no default without that pick.
+   - **Candidate 2 or 3:** stop and report with the evidence. The fix gets its own packet.
+4. **The ghost (a):**
+   - **Is the tile inside the territory?** Read it with the range darkening (UI-RANGE-1) or the sim's territory query
+     at the ghost's tile.
+     - **Outside:** the sim accepting it is a sim bug. Report it; do not fix it here.
+     - **Inside, with a straight piece:** that is faithful.
+   - **Separately:** if the picture is the unshaped ghost drawn while the road probe (the sim's once-per-turn answer
+     to the drag) is unanswered, it belongs to the UI lane's road-ghost flicker finding (report rows 2 and 3). That
+     packet is not written yet; name the rows.
+   - **The drawing:** render the same ghost in Original water.
+     - Sea over the ghost there means OQ-775: leave it to RENDER-DIRECT-3, and record whether this packet changes
+       OQ-775.
+     - A sand patch there too means the cover of step 2.
+
+A stop ends only its own finding, (a) or (b); the other is still worked through.
 
 ## Acceptance, by outcome
 
-- **Docs-only outcome** (the pier gate, or faithful coverage with no shade change):
-  - the evidence of steps 0-1;
-  - the rule in `docs/render/depth.md` §2.3;
-  - any OQ updated in `docs/open-questions.md`;
-  - the report.
-- **Shade or rule fix:**
-  - **Pixel check:** CPU and GPU renders of the shore-road scene, before and after, compared by pixel against a GOG
-    Wine capture or the CPU reference. Name the method and the numbers. The GPU must match the CPU.
-  - **Digests:** list every scene digest that moves and why.
-  - **No regression:** the WATER-SUBMERGED-1 pier-pole case is unchanged.
+- **(b) closed by the pier gate:**
+  - the sheet check;
+  - the `docs/BUILDINGSOBJECTS.md` and `docs/render/depth.md` entries;
+  - any OQ updated in `docs/open-questions.md`.
+- **(b) as candidate 1 or 2 with no change:** the step 2 table filled in, with its screenshots, and the rule in
+  `docs/render/depth.md` §2.3.
+- **(b) fixed (candidate 1):**
+  - **Original water:** CPU and GPU agree bit for bit (`tools/test/roads_shape_pixel_check.py`), and the cover
+    matches the GOG Wine capture within ±2 per channel.
+  - **Enhanced water:** GPU before and after inside the `Chunk::submerged` mask, with the owner's pick named.
+  - **A new assertion** in the new `gpu_test.cpp` case: a road decal (`RGBAH`) over terrain below H is marked
+    submerged and covered; a decal over terrain above H is not.
+  - **Pier poles:** the WATER-SUBMERGED-1 case still passes, and its mask pixels before and after are in the report.
+  - **Digests:** update only the scene digests this change moves, each named with its reason. Changing any other
+    check is out of scope (owner rule 2026-11-28).
   - **Gates:**
     - the msvc build;
-    - the tests of the changed code: `anno_render_tests` and `anno_render_gpu_tests` on the RTX 4090, plus any viewer
-      wiring test touched;
-    - WSL `check_unix_warnings.sh`;
+    - `anno_render_tests` and `anno_render_gpu_tests` on the RTX 4090;
+    - `viewer_wiring_ui_roads_shape`, `viewer_wiring_ui_roads_shape_pixel_check` and the new road-water script;
+    - `tools/check_unix_warnings.sh` in WSL (`wsl -d Ubuntu -- bash tools/check_unix_warnings.sh`);
     - hosted CI on the exact head.
   - **Owner check:** the owner checks a shore road in the viewer before landing.
-- **The ghost (step 3):** which case it was, with its evidence, and where it went.
-- **Report:** append it to `docs/orchestration/REPORTS.md`, following the owner rules of 2026-11-28 in
-  `docs/orchestration/TASKS.md` (a numstat line, no check edited just to pass it, at most 2 fix rounds).
+- **The ghost (a):** which case it was, with its evidence, and which packet or OQ it went to.
+- **Every outcome:**
+  - the report asks the owner whether "did you see that" (7:26) meant this road or the waterline (row 12);
+  - the report is appended to `docs/orchestration/REPORTS.md` under the 2026-11-28 owner rules (a numstat line, no
+    check edited just to pass it, at most 2 fix rounds).
 
 ## Files
 
-- `docs/render/depth.md`, `docs/BUILDINGSOBJECTS.md`, `docs/open-questions.md`;
-- only if a fix lands: the chunk build's submerged marking or the compositor's submerged pass (CPU path and GPU,
-  `src/render/`) and their tests;
-- `docs/orchestration/REPORTS.md`.
+- **Always:** `docs/BUILDINGSOBJECTS.md`, `docs/render/depth.md`, `docs/open-questions.md`,
+  `docs/orchestration/REPORTS.md`.
+- **Step 2:** new `tools/test/viewer_wiring/road_water.script`, registered in `src/app/CMakeLists.txt`; modify
+  `src/render/tests/gpu_test.cpp`.
+- **Only if a fix lands:** `src/render/shaders/gpu.wgsl` (`sea_submerged_fs`), `src/render/src/gpu.cpp`, and, for
+  Original water, `src/render/src/frame.cpp` and `src/render/src/scene.cpp`.

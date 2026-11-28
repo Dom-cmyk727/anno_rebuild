@@ -18488,3 +18488,46 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   were explicitly out of scope for this packet; the lock-timeout path is reviewed, not changed.
 - Time spent / subagents used: no subagents (EGM §2B/§4 skipped per standing rule).
 - **CI:** run id on `dc298d2b` — see the orchestrator message for the result.
+
+## HARNESS-GUARD-1 — deletion guard, rule-sync lint, landing on a fixed commit — 2026-11-28 — status: FINISHED
+- Branch: `task/HARNESS-GUARD-1` at `0a8b4eae`, base `origin/main` `d3f7bd3c`; worktree:
+  `E:\anno1503-worktrees\anno1503-HARNESS-GUARD-1`.
+- Built: `tools/orch/docs_integrity.py` (deletion guard: 200+ line cut at 4x+ its added lines, honoured by a
+  `Large-Deletion: <path> - <reason>` trailer in a commit's last paragraph; rule-sync lint over AGENTS.md,
+  CLAUDE.md, TASKS.md, `docs/testing/*.md`) and its self-test `docs_integrity_test.py` (20 cases); CI job
+  `docs-integrity` (`.github/workflows/ci.yml`: `changes` gains a `base` output, `docs-integrity` runs the guard,
+  lint and both test files with `needs: changes` and no `if:`, `gate` adds it to `needs` and never allows it
+  skipped); `tools/orch/land.py` (`rev_refusal`: `--rev` must be a full 40-hex id; `refusal`: ancestry + guarded
+  paths + the guard/lint, before the gh slug lookup; `--allow-ci-change` extended to `docs_integrity.py` and
+  `land.py` itself) and `land_test.py` (10 new cases, no network); the `tools/orch/packet.py` AGENTS.md sentence;
+  the `docs/orchestration/TASKS.md` protected-main bullet.
+- Gates: msvc build n/a (no C++ touched); ctest n/a; clang-format n/a; GCC 13 -O3 n/a; agree.py n/a; asan n/a.
+  `docs_integrity_test.py` 20/20; `land_test.py` 22/22; `ctest_verdict_test.py` 29/29;
+  `run_selected.py --preflight-only` PASS. `tools/test/workflow_test.py`: 15/35 pass, 20 fail — **pre-existing**,
+  confirmed identical on a clean checkout of `origin/main` at `d3f7bd3c` (worktree `hg1-main-check`, removed);
+  exit-code mismatches (e.g. `test_required_assets_fail` expects 6, gets 5), not caused by or related to this
+  packet's files. Not fixed, per the owner rule of 2026-11-28 (never edit a check to make it pass); reported here
+  instead.
+- Evidence: 400-commit replay of the shipped `docs_integrity.check()` over `origin/main`'s first-parent history
+  ending at `b5ee471c` (oldest `507e41a3`): exactly 25 `deletion:` lines in exactly 4 commits — `23885eb3` (21),
+  `3e2bd480` (1), `78d32770` (2), `ff2b844c` (1) — matching the orchestrator's throwaway replay exactly. UI-PLANK-1
+  incident reproduced: `aeb65424..c5e6c432` → `deletion: docs/re/ui.md +1 -1520`; `aeb65424..5a08acd2` (the
+  restore) → none. Negative control: a throwaway commit adding "Use a review subagent" to AGENTS.md was caught
+  (`lint: AGENTS.md banned phrase 'use a review subagent'`), then discarded with `git reset --hard HEAD^` before
+  any push — never pushed. CI run `46138533435` on head `0a8b4eae`: green; `docs-integrity`'s log shows
+  `BASE: d3f7bd3c...` resolved correctly, guard+lint clean, both test files 20/20 and 22/22.
+- Numstat (`git diff --numstat d3f7bd3c HEAD`): `.github/workflows/ci.yml` +42-13; `docs/orchestration/TASKS.md`
+  +18-4; `tools/orch/docs_integrity.py` +150-0 (new); `tools/orch/docs_integrity_test.py` +244-0 (new);
+  `tools/orch/land.py` +61-13; `tools/orch/land_test.py` +100-0 (new); `tools/orch/packet.py` +1-1. No file crosses
+  the 200-line/4x deletion threshold; nothing to explain.
+- For the orchestrator to check: that `refusal()`'s ordering (ancestry, then guarded paths, then guard/lint, all
+  before the gh slug lookup) matches the packet's step 3; that the TASKS.md bullet avoids literally quoting the
+  two banned phrases (it describes them instead, since TASKS.md itself is scanned — my first draft did quote them
+  and would have failed CI on its own commit, caught before push).
+- Left open / questions for the orchestrator or owner: the pre-existing `workflow_test.py` failures above (20 of
+  35 cases) — out of scope for this packet, not previously flagged on this board as far as I can see; worth its
+  own ticket. No other findings.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per standing rule). EGM: §1 critique and §2A
+  checklist at `cache/egm/harness-guard-1-checklist.md` (uncommitted, this worktree), baseline `d3f7bd3c`.
+- **CI:** run `46138533435` on `0a8b4eae` — green (`gate` success; this change touches `.github/` and `tools/`,
+  so the full matrix ran, not the docs-only path; `docs-integrity` ran and passed either way).

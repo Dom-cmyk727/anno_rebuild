@@ -3999,6 +3999,17 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
 - **Options costed, 2026-11-27:** (A) a dedicated pipeline layout for `patch_submerged_pipe` alone, dropping `patch_objects`/`patch_base` from its own group 2 (full `frame_layout` 6 + `chunk_layout` 9 + a 1-texture group 2 = 16 textures) - sits exactly at the likely spec default with zero headroom on every adapter (Radeon, GL downlevel included), plus the same `piece` wiring gap. (B) raise the device's required `maxSampledTexturesPerShaderStage` to fit 17+ - a device requirement change across every adapter.
 - **Decision (orchestrator ORCH III, 2026-11-27):** neither A nor B; deferred. The gap only shows while a placement ghost overlaps submerged pixels in enhanced water, only while the ghost is shown - both options cost more than the glitch is worth, and RENDER-DIRECT-3 (ADR 0007) replaces these chunk passes with the direct object/ground passes anyway, so the real fix belongs there. Changes no original behaviour and no owner default.
 - **How to resolve:** fixed as part of RENDER-DIRECT-3's direct passes (ADR 0007, `docs/render/atlas.md`); no separate action needed before then.
+- **Scope check (ROAD-WATER-ORDER-1, 2026-11-28):** this pass is the building-ghost overlay (`patch_submerged_fs`,
+  the `placement_ghost.cpp`/UI-GHOST-2 path, never written into the sim's island data). A road's armed-and-answered
+  ghost is a different mechanism (`docs/BUILDINGSOBJECTS.md` 10.1 item 9: written into the island as a flagged tile
+  object, drawn by the ordinary `ScenePicture` -> `apply_island_buildings` -> `PROD2` path, the same one a committed
+  road uses), so it is covered by the ordinary `Chunk::submerged` pass (`depth.md` §2.3), not this one. A scripted
+  single-tile hover ghost on a sea tile inside island 1's rectangle (orchestrator review: whether that tile is also
+  inside the player's territory was not checked), given 5 frames for the sim's road-probe answer to settle
+  (`cache/egm/road_water_ghost_probe.script`, uncommitted), is fully hidden in Enhanced water and only faintly shows
+  through Original's checkerboard - the expected coverage, not this gap. This OQ stays scoped to building ghosts;
+  road-ghost visibility while the answer is unsettled is report finding 13(a)'s likely cause, tracked as the UI
+  lane's existing road-ghost flicker finding (report rows 2, 3), not this OQ.
 
 ## OQ-776: Picture ids above kPictureAnlageIds (4095) - deferred to RENDER-DIRECT-3 (PICTURE-IDS-1, 2026-11-27; DEFERRED)
 - **Question:** Can the picture draw an Anlagen/sim type id above 4095 (the 12-bit field a PROD2 item's id occupies, `formats::insel::PlacedObject::parse`'s own mask, the original file layout) without widening a PROD2-shaped object source?
@@ -4091,4 +4102,50 @@ avoid a collision once all three stack.
   - P: read the kind-0 key switch's index table (the jump table at `0x10007cc4`/`0x10007c98`, key − `0x2c`) in
     Ghidra under WSL or Linux, or make one Wine run that presses P and reads `[frame+0x16ec]` and `[frame+0x16f8]`.
   - The button: read the box object's input methods, near `0x1003b450` and its vtable.
+
+## OQ-909: Which code substitutes pier pieces for a road dragged down a declining shore? (ROAD-WATER-ORDER-1, 2026-11-28; OPEN)
+- **Question:** In HE, dragging a road from flat land down a declining shore to the waterline lays wooden pier pieces
+  (planks on piles) instead of the ordinary dirt/cobblestone road, reverting to the ordinary road once the ground is
+  flat again. Which step makes the substitution (the reshaper `0x1007cc40`, `City::Build`, the per-tile cursor check,
+  or something else), and by what rule (a slope threshold, the same class-`0x1186` test that already gates the
+  corner/T/cross/end pieces, OQ-765's water refusal, or its own)?
+- **What we know:** report row 14 (`road_sea_dock-report.md`): HE sheet `he_road_to_dock_472_478_484_489.png`
+  (472 s ghost with green outline, 478 s placed pier pieces joining the Kontor's dock, 484 s dirt road resuming
+  inland); the owner's narration, "as soon as the ground ... starts declining towards the shore, the regular road
+  turns into a dock ... one wood per dock" (cost not checked against files). This is a different mechanism from
+  `docs/re/road-placement.md` U-R4 (a road built **over** an existing pier piece, by the overlap rule): here the
+  drag creates the pier piece itself, over terrain that had no pier before. `docs/BUILDINGSOBJECTS.md` gap 5 and
+  10.1 item 6 record the finding; piers are `Unsupported` in the rebuild (gap 5, item 8 "ramps/slope junction" row),
+  so this packet made no render or sim change for it (ROAD-WATER-ORDER-1 closes finding 13(b) as this gap, not a
+  coverage bug).
+- **How to resolve:** read the reshaper's slope-junction branch (`0x1007e182`, 10.1 item 8) for a pier substitution,
+  or capture an HE/GOG Wine drag down a shore at a few tile heights to find the threshold; this is row 14's own
+  research and its own future packet (piers are gap 5/G8 in the implementation plan), not re-opened here.
+
+## OQ-910: A rock disappears under a road ghost that is Refused, not just an active valid ghost (owner video `pier01.mp4`, 2026-11-28; OPEN, suspected defect not RE'd)
+- **Question:** `Viewer::ghost_update_patch` (`src/app/src/viewer.cpp:3153`, doc comment ~line 914) says it suppresses
+  flag-`0x20` (overlappable) objects "under an active valid / phase-0 unaffordable ghost" — but its early-return
+  guard at line 3159 excludes only `GhostState::Hidden`, not `GhostState::Refused`. Rocks (FELSEN) have flag `0x20`
+  clear (`docs/BUILDINGSOBJECTS.md` 10.2), so `collect_suppressed_object_indices`
+  (`src/app/src/placement_ghost.cpp:246-298`, filters on `flags & 0x20`) should never select one. Is the missing
+  `Refused` exclusion the actual mechanism hiding the rock, or is a separate sprite/depth-sort occlusion the real
+  cause?
+- **What we know:** the owner's recording `E:\1503_test_videos\pier01.mp4` (narrated; title-bar read frame by
+  frame) shows a dirt-road ghost held still over/near a rock's tile (tick 32550→32600, hover tile 1280.564
+  unchanged) whose verdict flips valid→`refused: TerrainRefused` with no cursor movement — itself the already-known
+  one-turn road-probe lag (`road_sea_dock-report.md` findings #2/#3) — and the rock visually disappears from the
+  scene while the ghost (now Refused) sits there, with no commit (money unchanged). HE's own footage
+  (`he_road_to_dock_472_478_484_489.png`, frame 1) shows a rock staying fully visible beside a **valid** ghost, but
+  not in the exact same on-a-rock's-tile scenario, so it supports but does not nail down that this is a genuine
+  rebuild defect.
+- **How to resolve:** add `ghost_ == GhostState::Refused` to the line-3159 guard (or otherwise gate the suppression
+  pass to only valid/phase-0-unaffordable ghosts, per the doc comment) and re-run the same hover against a rock
+  tile to confirm the rock stays visible; if it still disappears, the cause is elsewhere (sprite depth-sort) and
+  this OQ should be re-scoped there.
+- **Orchestrator review (2026-11-28):** the suggested guard fix cannot be the mechanism by this OQ's own premise:
+  rocks have bit `0x20` clear, so `collect_suppressed_object_indices` never selects one, whatever the ghost state.
+  Check first: (1) the road path, not the building patch: a road ghost is written into the island as tile objects
+  (`docs/BUILDINGSOBJECTS.md` 10.1 item 9) and the picture diffs road objects and cleared tick-0 scenery markers
+  (PICTURE-OBJECTS-1, 10.1 row ROADS-0), so a probe write on the rock's tile may drop it from the picture; (2) whether
+  the hidden object really is a bit-`0x10` rock (`FELSEN`) or bit-`0x20` scenery, read from the tile's object id.
 

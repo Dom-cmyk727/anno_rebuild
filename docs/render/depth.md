@@ -89,6 +89,9 @@ a hard sprite cutout, so the same pixel is not faded twice against `object_in_wa
 Before WATER-SUBMERGED-1 this pass ran in Original water only; `object_in_water` (§ below "Water against objects"
 in `iso.md`) is a per-column heuristic sampled once at an object's foot, which misses tall thin objects (pier poles)
 entirely - this per-pixel pass now covers those the same way Original always did, in both styles.
+A road decal below the plane on a declining shore slope is not itself a case the original leaves to this rule: HE's
+road drag substitutes pier pieces there instead of a flat road decal (gap 5, OQ-909, ROAD-WATER-ORDER-1), so the
+rebuild's near-invisible dirt road on that slope is a missing-piece gap, not a coverage mismatch to fix here.
 `GpuLimits::submerged_over_objects` (default on) is a test/diagnostic switch for this pass; off reproduces the
 pre-fix picture in Enhanced water without reverting any product code. The original's plane
 is ≈ 26.5 (`annodisplay.md` §9.3); the owner chose it as the default to try (2026-11-04, `kShoreHeight`), and

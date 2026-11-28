@@ -102,7 +102,7 @@ original text in git). This file keeps the method, the field meanings, findings 
 | 2 | No storage/EK-VK recount when a market is placed; removing a market never shrinks territory or recounts | D | sim |
 | 3 | In-place market/Kontor upgrade refused as `Occupied` | D | sim (O-4) |
 | 4 | Fields and trees (0x29) cannot be placed: no rectangle drag, no dry-variant swap | B, D | FERTILITY-1a has the placement class; planting is still `Unsupported` |
-| 5 | Walls, gates, bridges, ramps, piers, plazas, fences, monuments `Unsupported` | B, D | sim + UI |
+| 5 | Walls, gates, bridges, ramps, piers, plazas, fences, monuments `Unsupported`. **New evidence (H, ROAD-WATER-ORDER-1):** dragging a road down a declining shore in HE does not leave a dirt/cobblestone tile below the waterline at all; the drag itself substitutes pier pieces there (planks on piles, joining an existing pier), reverting to the ordinary road once the ground is flat again (`sheets/he_road_to_dock_472_478_484_489.png`, report row 14). Which code chooses the substitution (the reshaper, `City::Build`, or another step) is unread, OQ-909 | B, D; H (ROAD-WATER-ORDER-1) | sim + UI |
 | 6 | Road drag: L-path (y first on ties), 40-tile cap, every-tile-own-territory, no-downgrade, same-family free re-lay, live ghost + blink + yellow refusal (`S + code`: ROADS-1 + ROADS-3, default `--road-rules on` in `--play`; compiled sim default off for faithful pins); neighbour reshaping (`0x1007cc40`) still open. Detail and packets: 10.1, rows 16-18 | B | sim + UI (ROADS-2 open for reshaping) |
 | 7 | Ghost: the window's check covers bounds, occupancy and cost only; it always draws; no yellow rectangle, no radius outline, no blinking when unaffordable. **Closed by UI-GHOST-1 stage B** (§5.1 "What the rebuild draws"); left: the multi-record drag ghost and the road/wall prefix. The whole-map pick came in fix round R1 (OQ-760 resolved) | B, C | UI-GHOST-1 |
 | 8 | Ordinary buildings cannot be drag-placed (original: up to 64), and no random house variants (property 0x32) | B | UI + sim |
@@ -517,6 +517,9 @@ scripted rebuild session, **H** = HE pixels from the owner's recording.
    8) need `rec[8] >= 32` and a slope of at most `0x10` (RP section 2), so those do **not** go on water. Whether a
    re-shaped piece that would fall on water is refused at commit, and how the ghost shows it, is **U** (OQ-765). ROADS-2b
    refuses it at that tile by the ordinary placement rule and the prefix commit stops there (**ADAPTATION** until read).
+   **This item is about a flat straight piece staying on a sea tile that is already territory; it is not the declining-shore
+   case of gap 5 above, where the original's own drag never leaves a flat piece at all (H, ROAD-WATER-ORDER-1), so the two
+   do not conflict.**
 7. **Reshaping (D, island slot `+0x80` = `AnnoWelt 0x1007cc40`, about 3,000 instructions).** Called with the record list
    (n records, a mode byte, flags: `0x80` write the ghost, `0x80000000` ghost, `0x20000000` blinking). For each record
    whose type has flag `0x800` or PRODTYPE `0x181`, or when the mode byte is set, it finds the four orthogonal

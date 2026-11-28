@@ -4004,7 +4004,8 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
   ghost is a different mechanism (`docs/BUILDINGSOBJECTS.md` 10.1 item 9: written into the island as a flagged tile
   object, drawn by the ordinary `ScenePicture` -> `apply_island_buildings` -> `PROD2` path, the same one a committed
   road uses), so it is covered by the ordinary `Chunk::submerged` pass (`depth.md` §2.3), not this one. A scripted
-  single-tile hover ghost on a sea tile inside territory, given 5 frames for the sim's road-probe answer to settle
+  single-tile hover ghost on a sea tile inside island 1's rectangle (orchestrator review: whether that tile is also
+  inside the player's territory was not checked), given 5 frames for the sim's road-probe answer to settle
   (`cache/egm/road_water_ghost_probe.script`, uncommitted), is fully hidden in Enhanced water and only faintly shows
   through Original's checkerboard - the expected coverage, not this gap. This OQ stays scoped to building ghosts;
   road-ghost visibility while the answer is unsettled is report finding 13(a)'s likely cause, tracked as the UI
@@ -4120,4 +4121,31 @@ avoid a collision once all three stack.
 - **How to resolve:** read the reshaper's slope-junction branch (`0x1007e182`, 10.1 item 8) for a pier substitution,
   or capture an HE/GOG Wine drag down a shore at a few tile heights to find the threshold; this is row 14's own
   research and its own future packet (piers are gap 5/G8 in the implementation plan), not re-opened here.
+
+## OQ-910: A rock disappears under a road ghost that is Refused, not just an active valid ghost (owner video `pier01.mp4`, 2026-11-28; OPEN, suspected defect not RE'd)
+- **Question:** `Viewer::ghost_update_patch` (`src/app/src/viewer.cpp:3153`, doc comment ~line 914) says it suppresses
+  flag-`0x20` (overlappable) objects "under an active valid / phase-0 unaffordable ghost" — but its early-return
+  guard at line 3159 excludes only `GhostState::Hidden`, not `GhostState::Refused`. Rocks (FELSEN) have flag `0x20`
+  clear (`docs/BUILDINGSOBJECTS.md` 10.2), so `collect_suppressed_object_indices`
+  (`src/app/src/placement_ghost.cpp:246-298`, filters on `flags & 0x20`) should never select one. Is the missing
+  `Refused` exclusion the actual mechanism hiding the rock, or is a separate sprite/depth-sort occlusion the real
+  cause?
+- **What we know:** the owner's recording `E:\1503_test_videos\pier01.mp4` (narrated; title-bar read frame by
+  frame) shows a dirt-road ghost held still over/near a rock's tile (tick 32550→32600, hover tile 1280.564
+  unchanged) whose verdict flips valid→`refused: TerrainRefused` with no cursor movement — itself the already-known
+  one-turn road-probe lag (`road_sea_dock-report.md` findings #2/#3) — and the rock visually disappears from the
+  scene while the ghost (now Refused) sits there, with no commit (money unchanged). HE's own footage
+  (`he_road_to_dock_472_478_484_489.png`, frame 1) shows a rock staying fully visible beside a **valid** ghost, but
+  not in the exact same on-a-rock's-tile scenario, so it supports but does not nail down that this is a genuine
+  rebuild defect.
+- **How to resolve:** add `ghost_ == GhostState::Refused` to the line-3159 guard (or otherwise gate the suppression
+  pass to only valid/phase-0-unaffordable ghosts, per the doc comment) and re-run the same hover against a rock
+  tile to confirm the rock stays visible; if it still disappears, the cause is elsewhere (sprite depth-sort) and
+  this OQ should be re-scoped there.
+- **Orchestrator review (2026-11-28):** the suggested guard fix cannot be the mechanism by this OQ's own premise:
+  rocks have bit `0x20` clear, so `collect_suppressed_object_indices` never selects one, whatever the ghost state.
+  Check first: (1) the road path, not the building patch: a road ghost is written into the island as tile objects
+  (`docs/BUILDINGSOBJECTS.md` 10.1 item 9) and the picture diffs road objects and cleared tick-0 scenery markers
+  (PICTURE-OBJECTS-1, 10.1 row ROADS-0), so a probe write on the rock's tile may drop it from the picture; (2) whether
+  the hidden object really is a bit-`0x10` rock (`FELSEN`) or bit-`0x20` scenery, read from the tile's object id.
 

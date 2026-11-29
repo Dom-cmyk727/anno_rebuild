@@ -10,8 +10,10 @@ false, show the expected value (or, for the pe_* kinds with a va, the cited addr
 edition prefix ("he_file", "he_module") replace "file"/"module" for that edition. Kinds (k_* below):
 file_size, file_sha256 (16 hex), glob_count, tex_count, tex_size, inc_count, inc_id, dat_field,
 text_sections, text_lines, text_hash, text_equal, text_line_hash, pe_bytes, pe_cstr, pe_ref_str,
-pe_xref (call/dword target), pe_rtti, pe_export, pe_bits, anlagen, anlagen_count, figur,
-figur_count, x_inc_size_diffs (GOG vs HE). The original files are read at run time from
+pe_xref (call/dword target), pe_rtti, pe_export, pe_bits, anlagen, anlagen_count,
+anlagen_distinct, anlagen_group_count, anlagen_record_count, anlagen_record_str(_count),
+anlagen_objectpos_count, figur, figur_count; cross-edition (GOG vs HE): x_inc_size_diffs,
+x_anlagen_diff, x_anlagen_placement_diff. The original files are read at run time from
 ANNO1503_GAME_DIR (GOG) and ANNO1503_HE_DIR (History Edition); the manifests hold only ids,
 offsets, small numbers and short hashes, never original data.
 
@@ -346,6 +348,80 @@ def k_anlagen_count(root, a):
     return sum(1 for r in t.values() if r[f] == v)
 
 
+def anlagen_records(root, a):
+    """id -> {record name: payload} of every ANLAGEN/ENTRY (the buildings_inventory.load walk)."""
+    p = fpath(root, a.get("file", "Anlagen.dat"))
+
+    def load():
+        buf = read(p)
+        top = figuren.records(buf, 16, 16 + struct.unpack_from("<I", buf, 12)[0])
+        anl = next(q for n, q in top if n == "ANLAGEN")
+        out = {}
+        for n, q in figuren.records(anl, 0, len(anl)):
+            if n == "ENTRY":
+                e = figuren.entry(q)
+                out[e["id"]] = dict(e["records"])
+        return out
+    return cached(("anlrec", p), load)
+
+
+def k_anlagen_record_count(root, a):
+    """Number of types that carry record a["record"]."""
+    return sum(1 for r in anlagen_records(root, a).values() if a["record"] in r)
+
+
+def k_anlagen_record_str(root, a):
+    """First C string of record a["record"] of type a["id"] (e.g. INFRAMIN, PRODTYPE)."""
+    return anlagen_records(root, a)[a["id"]][a["record"]].split(b"\0", 1)[0].decode("latin1")
+
+
+def k_anlagen_record_str_count(root, a):
+    """Number of types whose record a["record"] starts with the C string a["value"]."""
+    v = a["value"].encode("latin1")
+    return sum(1 for r in anlagen_records(root, a).values()
+               if a["record"] in r and r[a["record"]].split(b"\0", 1)[0] == v)
+
+
+def k_anlagen_objectpos_count(root, a):
+    """Number of OBJECTPOS sub-records named a["name"] over all types."""
+    import buildings_inventory  # noqa: E402
+    return sum(1 for r in anlagen_records(root, a).values() if "OBJECTPOS" in r
+               for nm, _ in buildings_inventory.objectpos(r["OBJECTPOS"]) if nm == a["name"])
+
+
+def k_anlagen_distinct(root, a):
+    """Sorted distinct values of field a["field"] over the types matching a["where"]."""
+    (f, v), = a["where"].items()
+    return sorted({r[a["field"]] for r in anlagen(root, a).values() if r[f] == v})
+
+
+def k_x_anlagen_diff(root, a):
+    """[types in both that differ, only GOG, only HE] between GOG Anlagen.dat and an HE file,
+    by buildings_inventory.diff (footprint, flags, arrows, costs, radius, crop, upkeep, goods)."""
+    import buildings_inventory  # noqa: E402
+    g = anlagen(DIRS["gog"], {"file": "Anlagen.dat"})
+    _, nd, og, oo = buildings_inventory.diff(g, anlagen(root, a), {}, a.get("file", "Anlagen.dat"))
+    return [nd, len(og), len(oo)]
+
+
+PLACEMENT = ("ptype", "w", "h", "F", "radius", "gold", "tools", "wood", "bricks", "marble", "highmap")
+
+
+def k_x_anlagen_placement_diff(root, a):
+    """[types in both whose placement fields differ, only GOG, only HE] (BUILDINGSOBJECTS 6 row
+    "Placement fields": PRODTYPE, footprint, flag word, radius, costs, HIGHMAP)."""
+    g, h = anlagen(DIRS["gog"], {"file": "Anlagen.dat"}), anlagen(root, a)
+    both = set(g) & set(h)
+    return [sum(1 for i in both if any(g[i][k] != h[i][k] for k in PLACEMENT)),
+            len(set(g) - set(h)), len(set(h) - set(g))]
+
+
+def k_anlagen_group_count(root, a):
+    """Types in buildings_inventory's PRODTYPE group a["group"] (the doc's own grouping)."""
+    import buildings_inventory  # noqa: E402
+    return sum(1 for r in anlagen(root, a).values() if buildings_inventory.group_of(r["ptype"]) == a["group"])
+
+
 def k_anlagen(root, a):
     v = anlagen(root, a)[a["id"]][a["field"]]
     return v.hex() if isinstance(v, bytes) else v
@@ -463,7 +539,7 @@ def check(c, repo, dirs):
     a = c["args"]
     if c.get("anchor_value", True):
         if c["kind"] in VA_KINDS:
-            if a["va"] not in c["anchor"].lower():
+            if a["va"][2:] not in c["anchor"].lower():  # docs write 0x10009240 or 10009240
                 return n, [("FAIL", "-", f"anchor does not show {a['va']}")]
         elif not any(shows(c["anchor"], v) for v in c["expect"].values()):
             return n, [("FAIL", "-", "anchor does not show the expected value")]

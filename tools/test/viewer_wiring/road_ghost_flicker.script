@@ -98,10 +98,14 @@ lup-land 1259 532
 # ROAD-GHOST-RCA-1: the released road stays drawn as its ghost until the picture shows it.
 wait frames 1
 expect fact tool.road.commit_held >= 1
+# The L crosses forest: the held road hides trees, and no tree is drawn over it before the
+# placed road is on screen (road_02.mp4 f2422-2425).
+expect fact tool.road.hold_hid_trees == 1
 wait outcome
 wait drawn
 wait frames 3
 expect fact tool.road.commit_held == 0
+expect fact tool.road.hold_tree_pops == 0
 
 # Row 13(a): shore to open sea, one tile per frame via lmove-sea (ldrag_px cannot do an
 # incremental per-tile walk). Three screenshots: the shore tile, mid-drag over sea, the final

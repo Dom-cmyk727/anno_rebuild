@@ -933,6 +933,11 @@ class Viewer {
     /// when the command is refused or lost, or kRoadCommitHoldMs after it ran as a safety bound
     /// (a queued command, e.g. while paused, is held until it runs).
     std::vector<sim::PlacementWire> road_commit_ghost_;
+    /// ROAD-GHOST-RCA-1: whether the ghost hid objects (trees) at the release, and
+    /// tool.road.hold_tree_pops -- how often the hiding was dropped while that release was still
+    /// held (road_02.mp4 f2422-2425: a tree drawn over the held road).
+    bool road_hold_hid_trees_ = false;
+    std::size_t road_hold_tree_pops_ = 0;
     std::optional<CommandId> road_commit_receipt_;
     Clock::time_point road_commit_at_{};
     /// Set by a release, cleared by the next pointer motion: like the original (the release clears
@@ -1732,6 +1737,7 @@ void Viewer::handle(const SDL_Event& e) {
         }
         if (check_road_commit && !step.commands.empty()) {
             road_commit_ghost_ = std::move(committed_ghost);
+            road_hold_hid_trees_ = ghost_suppressed_ > 0;
             road_commit_receipt_ = latest_receipt_;
             road_commit_at_ = Clock::now();
             road_release_tile_ = dev_->ghost_hover();
@@ -3303,6 +3309,9 @@ bool Viewer::ghost_refresh() {
 
 void Viewer::ghost_update_patch(const render::Scene& scene) {
     auto clear_patch = [&]() {
+        if (!road_commit_ghost_.empty() && road_hold_hid_trees_ && ghost_suppressed_ > 0) {
+            ++road_hold_tree_pops_;
+        }
         frames_.set_objects_patch({});
         ghost_suppressed_ = 0;
     };
@@ -3363,6 +3372,16 @@ void Viewer::ghost_update_patch(const render::Scene& scene) {
     std::vector<std::size_t> indices =
         collect_suppressed_object_indices(scene, *island_idx, covers);
     if (indices.empty()) {
+        // ROAD-GHOST-RCA-1 (road_02.mp4 f2422-2425): the picture that placed the held road has
+        // already removed the trees under it, while the chunks on screen are still the old ones
+        // with the trees. Keep the last patch (built on the previous scene) until the hold ends,
+        // which is the frame the placed road is presented in.
+        if (!road_commit_ghost_.empty() && cached_patch_ && patch_group_ == group_ &&
+            patch_island_ == *island_idx) {
+            frames_.set_objects_patch(cached_patch_);
+            ghost_suppressed_ = patch_indices_.size();
+            return;
+        }
         clear_patch();
         return;
     }
@@ -3961,6 +3980,8 @@ void Viewer::script_tick() {
     st.facts["tool.road.gap_frames"] = std::to_string(road_gap_frames_);
     st.facts["tool.road.shape_mismatch"] = std::to_string(road_shape_mismatch_);
     st.facts["tool.road.commit_held"] = std::to_string(road_commit_ghost_.size());
+    st.facts["tool.road.hold_hid_trees"] = road_hold_hid_trees_ ? "1" : "0";
+    st.facts["tool.road.hold_tree_pops"] = std::to_string(road_hold_tree_pops_);
     // ROADS-2b: the sim's shaped pieces for the current road preview, "id:rotation" per record in
     // record order (the path, then the rewritten neighbours), or "none". A straight's cosmetic
     // variant (2521-2524, the variant deck) is folded to its family's first straight.

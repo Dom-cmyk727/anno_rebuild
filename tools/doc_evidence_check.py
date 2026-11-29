@@ -375,6 +375,11 @@ def k_anlagen_record_str(root, a):
     return anlagen_records(root, a)[a["id"]][a["record"]].split(b"\0", 1)[0].decode("latin1")
 
 
+def k_anlagen_record_sha256(root, a):
+    """First 16 hex of the SHA-256 of record a["record"] of type a["id"] (compare records by hash)."""
+    return hashlib.sha256(anlagen_records(root, a)[a["id"]][a["record"]]).hexdigest()[:16]
+
+
 def k_anlagen_record_str_count(root, a):
     """Number of types whose record a["record"] starts with the C string a["value"]."""
     v = a["value"].encode("latin1")
@@ -420,6 +425,11 @@ def k_anlagen_group_count(root, a):
     """Types in buildings_inventory's PRODTYPE group a["group"] (the doc's own grouping)."""
     import buildings_inventory  # noqa: E402
     return sum(1 for r in anlagen(root, a).values() if buildings_inventory.group_of(r["ptype"]) == a["group"])
+
+
+def k_anlagen_head_byte(root, a):
+    """HEAD byte a["offset"] of type a["id"] (HEAD zero-filled to 56 bytes, as the loader does)."""
+    return anlagen(root, a)[a["id"]]["head"][a["offset"]]
 
 
 def k_anlagen(root, a):
@@ -473,7 +483,7 @@ def shows(anchor, v):
         s = str(v)
         grouped = re.sub(r"(?<=\d)(?=(\d{3})+$)", " ", s)
         alts = {s, grouped, grouped.replace(" ", " "), grouped.replace(" ", " "),
-                grouped.replace(" ", ","), hex(v)}
+                grouped.replace(" ", ","), hex(v), f"0x{v:04x}"}
         return any(re.search(r"(?<![0-9A-Za-z])" + re.escape(x) + r"(?![0-9A-Za-z])", anchor)
                    for x in alts)
     if isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) for x in v) and \

@@ -18702,4 +18702,6 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   Acceptance); whether OQ-908's unresolved "no code stores 24 next to 16" search is worth a future packet.
 - Time spent / subagents used: no subagents (EGM §2B/§4 skipped per the executor rule). EGM: §1 critique and §2A
   checklist at `cache/egm/ui-pause-2a-checklist.md` (uncommitted, this worktree), baseline `f3d3bd3d`.
-- **CI:** pending — pushing this commit next.
+- **CI:** `46205363308` on `b6364f9a` — failed (`cpp-format` only: `src/app/src/ui_mock.cpp:637-638`'s new
+  comment went past clang-format's column limit). **Fix round 1 of 2:** `clang-format -i` on that file only
+  (no other change), pushed as `e001846a`. `46208054128` on `e001846a` — green.

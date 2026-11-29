@@ -14,7 +14,8 @@ whose rules are unread gets its RE packet first; no feature is built from a gues
 
 | # | Packet | What | Blocked on | Draft |
 |---|---|---|---|---|
-| W1 | ROAD-GHOST-FLICKER-1 | road ghost: no unshaped frames, no sea patch (rows 2, 3, 13a) | owner EGM review | `tasks/road-ghost-flicker-1.md` |
+| W1 | ROAD-GHOST-FLICKER-1 | road ghost: no unshaped frames, no sea patch (rows 2, 3, 13a) | **rejected by the owner (2026-11-29)**; replaced by ROAD-GHOST-RCA-1 (landed `521d1066`) and ROAD-LONE-ROT-1 (landed `dfc36582`) | `tasks/road-ghost-flicker-1.md` |
+| W1b | GHOST-HIDE-1 | every ghost hides what HE hides (rocks and bushes beside it stay), no pop at release, OQ-910 | owner EGM review | `tasks/ghost-hide-1.md` |
 | W2 | UI-PAUSE-2a, 2b, 3 | pause box: text and label (2a), centring (2b), button look (3, step 1 first) | owner EGM review of each | `tasks/ui-pause-2a.md`, `ui-pause-2b.md`, `ui-pause-3.md` |
 | W3 | UI-WAREHOUSE-1 | Kontor/market panel opens on click: goods, trade flags and slots (gap #20) | building→city map, account rows (spec l.235-241); OQ-547, 650, 653-659 for the parts not read | `tasks/ui-warehouse-1.md` |
 | W4 | UI-SELECT-1 | yellow selection footprint on a placed building | RE-SELECT | none |

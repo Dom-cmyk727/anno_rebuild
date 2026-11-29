@@ -93,6 +93,15 @@ Wine runner is pre-authorized and must stay silent (`original-wine.md` §2.2). D
 | House growth without a market | OQ-T15-HOUSEGROW; not a UI layout fact |
 | Placement refuse vs place-unsupplied | OQ-T15-PLACEREFUSE; UI.1 records the refusal **display**, not the sim rule |
 
+### 0.10 History Edition files: what differs from the ids in this note (DOC-EVIDENCE-1, 2026-11-29)
+
+Everything in this note is GOG 2.0.0.5. The HE install's UI files were parsed with the same readers (`tools/tex.py`, `tools/text.py`, `tools/ui_layout.py`); `tools/doc_evidence_check.py` (`docs/evidence/claims-ui.json`) checks each line below against both installs (P).
+
+- **`fenster.tex` / `fenster.inc` ids move.** HE has **1 612** textures and **224** ACCESS names (GOG 1 606 / 218). Every GOG name is still there with the **same texture size** (0 of 218 differ). HE adds six names: `MAX_PIC2` 6, `BOTTOM_BAR_END` 7, `BOTTOM_BAR_TILEABLE` 8, `SIDE_BAR_TOP` 9, `SIDE_BAR_TILEABLE` 10, `OPTION_GAMESETTINGS` 1492. The GOG ids shift by name range: GOG ids 2–5 +0 (3 names), GOG ids 6–803 **+5** (37 names), GOG ids 825–1486 **+4** (147 names), GOG ids 1488–1604 **+6** (31 names). Examples, HE id: `STATUSBAR` 11, `LUPE` 12, `MAINTAB` 13, `VIEWBAUTAB` 21, `INFOUNTERGRUND_LEER` 37, `KARTEPLUS` 45, `KARTE_NORDUNG` 57, `NO_KLICK` 61, `INFOEXIT` 43, `ABRISSICON` 664, `PLANKEGROSS` 1023. An HE renderer must look textures up by ACCESS name, never by the GOG id.
+- **`statusbar.tex` / `statusbar.inc` are empty in HE** (0 textures, 0 names). HE's `statusbaraddon.inc` has the GOG `statusbaraddon.inc` ids (`STATUSBAR` 0, `STATUSBAR_BAUMAT` 37, `STATUSBAR_ROSHTOFFE` 41, `STATUSBAR_GELDSYMBOL` 53, `STATUSBAR_EINWOHNER` 54: GOG `statusbar.inc` +1 from `STATUSBAR_BAUMAT` on). HE `Data/statusbar.dat` still names `"toolgfx\statusbar.tex"`. Which file the HE game draws its bar from: OQ-911.
+- **Counts:** HE `help/*.htm` **621** (GOG 582); HE `ToolGfx` **1 209** `.tex`, **1 208** `.inc` (GOG 1 211 / 1 210). `Texte.dat` keeps **118** sections; the `TOOLTIP:CONTROLFELD` (8 lines), `TOOLTIP:STATUSBAR` (346), `TOOLTIP:STATUSBARICON` (6) and `TOOLTIP:BAUMENUTAB` (8) line counts are the same in both.
+- **Code:** the HE game runs x86-64 modules (`he-ui-scale.md`); the RTTI class names of §0.7 are in HE's x64 `AnnoFrame.dll` as well. GOG addresses in this note never apply to HE modules.
+
 ## 1. Screen tree
 
 Reachable from a running single-player endless (Citizen) game. How each screen is reached names the key or tab and the screenshot under `cache/orig/ui-1/shots/` (git-ignored). Canonical set: pass 2 (`r2_*`, `hud_idle_running`), F8 half-speed, no pause. Pass 1 used key **P**; pause draws a parchment overlay that hides the map but not the HUD chrome, so pass 1 shots are not used for pixel tables.

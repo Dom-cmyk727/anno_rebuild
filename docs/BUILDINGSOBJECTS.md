@@ -461,7 +461,7 @@ Proposed new questions:
 
 | Item | Result | Tag |
 |---|---|---|
-| Placement fields of `Anlagen.dat` (PRODTYPE, footprint, flag word, action radius, cost, HIGHMAP) | HE `Anlagen.addon` equals GOG `Anlagen.dat` for all 921 types. HE `Anlagen.dat` (909 types) differs in 7 (ruins at 510-513, 566/567, 2229). HE `Anlagen.classic`: 56 differ, for example field gold cost 0 instead of 5 | P (`cache/bref/anlcmp.py`) |
+| Placement fields of `Anlagen.dat` (PRODTYPE, footprint, flag word, action radius, cost, HIGHMAP) | HE `Anlagen.addon` equals GOG `Anlagen.dat` for all 921 types. HE `Anlagen.dat` (909 types) differs in 7 (ruins at 510-513, 566/567, 2229: 5 differing types in both files plus 510/512 only in HE; 14 GOG types are missing from it). HE `Anlagen.classic`: 56 differ (54 types in both plus 510/512 only in HE; 29 GOG types missing), for example field gold cost 0 instead of 5 (30 types) | P (`cache/bref/anlcmp.py`) |
 | Cursor classes | the same 24 `tCursor*` names in HE `AnnoFrame.dll` and `AnnoFrameAddOn.dll` | P |
 | Code | HE modules are x64: no byte compare. The rules above are GOG; the HE recording's blinking ghost agrees with the GOG mechanism (section 5) | L |
 

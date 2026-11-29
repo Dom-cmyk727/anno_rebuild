@@ -238,6 +238,14 @@ if(ANNO_BUILD_TESTS)
                      --check ${CMAKE_SOURCE_DIR}/fixtures/synthetic/sim/tile_object_corpus.txt)
     set_tests_properties(placement_tile_corpus_reference_agrees PROPERTIES SKIP_RETURN_CODE 77
                          TIMEOUT 1200)
+    # DOC-EVIDENCE-1: the docs' file/code claims (docs/evidence/claims-*.json) against GOG
+    # (ANNO1503_GAME_DIR) and HE (ANNO1503_HE_DIR); exit 77 = skipped without GOG files.
+    add_test(NAME doc_evidence_contract
+             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/doc_evidence_check_contract_test.py)
+    add_test(NAME doc_evidence_claims_hold
+             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/doc_evidence_check.py --quiet)
+    set_tests_properties(doc_evidence_claims_hold PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+    set_tests_properties(doc_evidence_contract doc_evidence_claims_hold PROPERTIES LABELS "doc_evidence")
     # ROADS-2a: the road shape oracle's self-test and its corpus digest over the shipped .sze, the
     # file the C++ case "road shape: agrees with the oracle ..." reads (exit 77 without game files).
     add_test(NAME road_shape_reference_selftest

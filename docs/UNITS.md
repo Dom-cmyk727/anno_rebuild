@@ -345,7 +345,7 @@ GOG/HE: identical (forestry §8.2 and the factory here).
   - Every new decision drops the perch, so a perch lasts one bird action, and is renewed only by another
     1-in-10 draw.
   - Which ship state the bits mean, and how long a bird action lasts, is OQ-752.
-- **GOG/HE (S):** HE86 has the same constants and the same branches: type `0x201` at `0x1002252a`, mask
+- **GOG/HE (S):** HE86 (`AnnoWeltAddOn.dll`) has the same constants and the same branches: type `0x201` at `0x1002252a`, mask
   `0x80` at `0x1002256f`, code `0x71` at `0x10022592`, `test al, 6` at `0x10022154`.
 - **Rebuild:** not modelled. It is cosmetic (CRT `rand`), so it belongs to the view/effects layer, never to
   the sim's PRNG.

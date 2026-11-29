@@ -1,0 +1,11 @@
+{"version": 1, "claims": [
+{"id": "uunits-a0001", "doc": "docs/UNITS.md", "anchor": "`AnnoWelt 0x1009a110`", "kind": "pe_xref", "args": {"module": "AnnoWelt.dll", "va": "0x1009a110"}, "expect": {"gog": true}, "module_named": "line"},
+{"id": "uunits-a0002", "doc": "docs/UNITS.md", "anchor": "ollows the ship's position and facing (`0x1004d7b0`", "kind": "pe_xref", "args": {"module": "AnnoWelt.dll", "va": "0x1004d7b0"}, "expect": {"gog": true}, "module_named": "fallback"},
+{"id": "uunits-a0003", "doc": "docs/UNITS.md", "anchor": "`AnnoGame 0x1000fe00`", "kind": "pe_xref", "args": {"module": "AnnoGame.dll", "va": "0x1000fe00"}, "expect": {"gog": true}, "module_named": "line"},
+{"id": "uunits-a0004", "doc": "docs/UNITS.md", "anchor": "`AnnoGameAddOn 0x10012460`", "kind": "pe_xref", "args": {"module": "AnnoGameAddOn.dll", "va": "0x10012460"}, "expect": {"he": true}, "module_named": "line"},
+{"id": "uunits-a0005", "doc": "docs/UNITS.md", "anchor": "    walk `0x10055a30`", "kind": "pe_xref", "args": {"module": "CompLogic.dll", "va": "0x10055a30"}, "expect": {"gog": true}, "module_named": "fallback"},
+{"id": "uunits-a0006", "doc": "docs/UNITS.md", "anchor": "`, `0x1004cb87`", "kind": "pe_bytes", "args": {"module": "AnnoWelt.dll", "va": "0x1004cb87", "n": 2}, "expect": {"gog": "a806"}, "module_named": "inferred"},
+{"id": "uunits-a0007", "doc": "docs/UNITS.md", "anchor": "` at `0x10022154`", "kind": "pe_bytes", "args": {"module": "AnnoWeltAddOn.dll", "va": "0x10022154", "n": 2}, "expect": {"he": "a806"}, "module_named": "fallback"},
+{"id": "ufiguren-a0001", "doc": "docs/formats/figuren.md", "anchor": "`AnnoGame 0x1000fe00`", "kind": "pe_xref", "args": {"module": "AnnoGame.dll", "va": "0x1000fe00"}, "expect": {"gog": true}, "module_named": "line"},
+{"id": "ufiguren-a0002", "doc": "docs/formats/figuren.md", "anchor": "` `0x1000ac80`", "kind": "pe_xref", "args": {"module": "AnnoDisplay.dll", "va": "0x1000ac80"}, "expect": {"gog": true}, "module_named": "line"}
+]}

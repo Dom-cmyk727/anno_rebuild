@@ -4165,3 +4165,12 @@ avoid a collision once all three stack.
   (PICTURE-OBJECTS-1, 10.1 row ROADS-0), so a probe write on the rock's tile may drop it from the picture; (2) whether
   the hidden object really is a bit-`0x10` rock (`FELSEN`) or bit-`0x20` scenery, read from the tile's object id.
 
+## OQ-911: Which file does the History Edition draw its status bar from? (DOC-EVIDENCE-1, 2026-11-29; OPEN)
+- **Question:** GOG draws the 1024 × 768 bar from `ToolGfx/statusbar.tex` id 0 (`Data/statusbar.dat` `STATUSBAR`,
+  `docs/re/ui.md` §2.3). In HE, `ToolGfx/statusbar.tex` and `statusbar.inc` are empty (0 textures, 0 ACCESS names),
+  while HE `Data/statusbar.dat` still names `"toolgfx\statusbar.tex"`. Does HE load `statusbaraddon.tex` (its ids are
+  GOG `statusbar.inc` +1 from `STATUSBAR_BAUMAT` on) or the new `fenster.inc` `BOTTOM_BAR_*` textures instead?
+- **What we know (P):** the file facts above, checked by `tools/doc_evidence_check.py` (`ui.md` §0.10).
+- **How to resolve:** find the string `statusbar` / `statusbaraddon` / `BOTTOM_BAR` references in HE's x64
+  `AnnoFrame.dll` or `View.dll` and the loader that opens them, or compare an HE capture of the bar with each file.
+

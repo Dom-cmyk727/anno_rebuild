@@ -73,11 +73,12 @@ def read(path):
 
 
 def head(h):
-    h = h + bytes(20 - len(h)) if len(h) < 20 else h
+    n = len(h)  # before the zero padding, so head_len reports the record's own 16 or 20 bytes
+    h = h + bytes(20 - n) if n < 20 else h
     f0, speed = struct.unpack_from('<2f', h, 0)
     return dict(h_f0=round(f0, 4), speed=round(speed, 4), h_b8=h[8],
                 h_wa=struct.unpack_from('<H', h, 0xa)[0], h_wc=struct.unpack_from('<H', h, 0xc)[0],
-                h_d10=struct.unpack_from('<I', h, 0x10)[0], head_len=len(h))
+                h_d10=struct.unpack_from('<I', h, 0x10)[0], head_len=n)
 
 
 def logic(l):

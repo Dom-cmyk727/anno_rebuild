@@ -671,7 +671,11 @@ def main(argv=None):
             print(f"note: {var} unset, {ed} claims are UNCHECKABLE")
     if any_fail:
         return 1
-    return 77 if not dirs["gog"] else 0
+    if not dirs["gog"]:
+        # The gate classes a skip by this wording (tools/test/ctest_verdict.py REQUIRED).
+        print("skipping: ANNO1503_GAME_DIR not set")
+        return 77
+    return 0
 
 
 if __name__ == "__main__":

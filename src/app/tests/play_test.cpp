@@ -1154,6 +1154,63 @@ TEST_CASE("play: ROAD-GHOST-FLICKER-1 -- a road probe is answered within a poll 
     runner.stop();
 }
 
+TEST_CASE("play: ROAD-GHOST-FLICKER-1 -- answering a road probe every poll for N turns changes "
+          "nothing the sim computes") {
+    constexpr std::uint64_t kTurns = 5;
+    const anno::app::RoadPathProbe probe{
+        anno::sim::CityRef{}, {anno::sim::PlacementWire{anno::sim::TypeId{1}, 0, 0, 0, 0, 0}}};
+    const auto budget = std::chrono::seconds(2);
+
+    // Runner A: a changed road probe is requested before every poll, so the running loop's new
+    // answer_inspection_while_paused() call runs (and does real work) on every single pump.
+    ManualClock clock_a{std::chrono::milliseconds(0)};
+    anno::app::PlayRunner runner_a(empty_world(), 100, &clock_a);
+    const auto per_turn = static_cast<std::uint64_t>(runner_a.step_ms()) *
+                          static_cast<std::uint64_t>(anno::sim::Timing{}.mp_steps_per_turn);
+    runner_a.start();
+    REQUIRE_MESSAGE(clock_a.wait_until_sleeping(budget), "runner_a never slept");
+    bool answered = false;
+    int pumps = 0;
+    anno::app::RoadPathProbe changing = probe;
+    while (runner_a.snapshot()->game_ms < kTurns * per_turn) {
+        // A fresh placement each pump keeps the probe "changed" (RoadPathProbe equality includes
+        // the records), so the function's own early return never short-circuits this loop.
+        changing.records[0].x = static_cast<std::int32_t>(pumps);
+        runner_a.request_road_probe(changing);
+        REQUIRE_MESSAGE(clock_a.release_and_wait(budget), "runner_a stalled");
+        const auto snap = runner_a.snapshot();
+        if (!answered && snap->road_probe && snap->road_probe->probe == changing) {
+            answered = true;
+        }
+        REQUIRE_MESSAGE(++pumps < 5000, "runner_a stuck at " << snap->game_ms);
+    }
+    CHECK(answered);
+    REQUIRE(runner_a.snapshot()->game_ms == kTurns * per_turn);
+    const auto hash_a = runner_a.state_hash();
+    runner_a.stop();
+
+    // Runner B: an identically-constructed world, the same N turns, no probes at all.
+    ManualClock clock_b{std::chrono::milliseconds(0)};
+    anno::app::PlayRunner runner_b(empty_world(), 100, &clock_b);
+    runner_b.start();
+    REQUIRE_MESSAGE(clock_b.wait_until_sleeping(budget), "runner_b never slept");
+    pumps = 0;
+    while (runner_b.snapshot()->game_ms < kTurns * per_turn) {
+        REQUIRE_MESSAGE(clock_b.release_and_wait(budget), "runner_b stalled");
+        REQUIRE_MESSAGE(++pumps < 5000, "runner_b stuck at " << runner_b.snapshot()->game_ms);
+    }
+    REQUIRE(runner_b.snapshot()->game_ms == kTurns * per_turn);
+    const auto hash_b = runner_b.state_hash();
+    runner_b.stop();
+
+    // The turn counter actually advanced (0-based: kTurns turns means index kTurns - 1), and
+    // answering the probe every poll left the sim's own computed state identical to a run that
+    // never requested one.
+    CHECK(runner_a.snapshot()->turn == kTurns - 1);
+    CHECK(runner_b.snapshot()->turn == kTurns - 1);
+    CHECK(hash_a == hash_b);
+}
+
 TEST_CASE("play component: turn cost on the heavy endless scenario") {
     const auto dir = anno::test::game_dir();
     if (!dir) {

@@ -36,17 +36,25 @@ expect fact tool.road.drawn_shaped == 1
 screenshot flicker_rot0
 hover-land 1150 516
 wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
 screenshot flicker_rot1
 hover-land 1151 517
 wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
 screenshot flicker_rot2
 hover-land 1150 517
 wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
 screenshot flicker_rot3
 note fact tool.road.shaped
 hover-land 1150 518
 wait fact tool.road.ready == 1
+wait frames 2
 expect fact tool.road.shaped same
+expect fact tool.road.drawn_shaped == 1
 
 # Row 3: an L-drag of 8 tiles (ui_roads_shape.script's own proven L), one tile per frame, then
 # holds still 30 frames -- the second, still-unfound cause of row 3 is a constant hover that still
@@ -54,6 +62,9 @@ expect fact tool.road.shaped same
 look 1257 531
 wait frames 3
 ldown-land 1254 530
+wait frames 1
+expect fact tool.road.drawn_shaped == 0
+screenshot drag_first_frame
 lmove-land 1255 530
 wait frames 1
 lmove-land 1256 530
@@ -95,6 +106,8 @@ wait frames 1
 lmove-sea 1042 442
 wait frames 1
 screenshot sea_drag_settled
+# These sea-drag tiles are refused (gap-5/OQ-909's pier gate), not valid, so drawn_shaped is not
+# asserted here (reported in docs/orchestration/REPORTS.md instead).
 
 # Acceptance: no frame ever drew the raw unshaped records. probe_lost is step 3's own finding
 # (stopped and reported, not fixed here, per the packet's own allowance) -- not asserted to 0.

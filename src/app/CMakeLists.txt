@@ -539,9 +539,9 @@ if(ANNO_BUILD_TESTS)
       set_tests_properties(viewer_wiring_ui_roads_shape_pixel_check PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 300 PROCESSORS 4)
       # ROAD-GHOST-FLICKER-1: no frame ever draws unshaped road records (tool.road.unshaped_frames
-      # == 0), the shaped ghost is positively confirmed drawn (tool.road.drawn_shaped), and the
-      # shore-to-sea drag (tool.road.probe_lost, step 3's own unresolved second cause -- not
-      # asserted here).
+      # == 0), the shaped ghost is positively confirmed drawn (tool.road.drawn_shaped), and a
+      # shore-to-sea drag exercises the new lmove-sea verb (tool.road.probe_lost, step 3's own
+      # unresolved second cause, is not asserted here).
       add_test(NAME viewer_wiring_road_ghost_flicker
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/test/viewer_wiring.py
                 $<TARGET_FILE:anno1503> road_ghost_flicker

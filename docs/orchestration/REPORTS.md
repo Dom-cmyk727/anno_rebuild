@@ -18751,8 +18751,10 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   unconditional `road_ghost_shaped_.clear()` that defeated a mismatch-hold; `road_ghost_previews` now compares
   the freshly rebuilt path against the held one by equality (not the old size comparison) and draws nothing
   (never the raw path) when they differ; added `tool.road.drawn_shaped` (positively confirms the shaped ghost was
-  drawn, since `tool.road.drawn`/`tool.road.shaped` can't distinguish this post-fix). Verified:
-  `unshaped_frames == 0` across repeated runs post-fix.
+  drawn, since `tool.road.drawn`/`tool.road.shaped` can't distinguish this post-fix). The post-fix
+  `unshaped_frames == 0` holds by construction: `recs` is never `&road_ghost_path_` after this change, so the
+  counter's increment condition (reference identity) can no longer fire — the pre-fix 43/46 (step 2) is the
+  measured evidence that the condition did fire before.
 - **Step 5 (13(a), the sea patch):** new `tools/test/road_ghost_flicker_pixel_check.py` (not under
   `viewer_wiring/`, matching the real existing convention — `roads_shape_pixel_check.py` lives at `tools/test/`,
   not the packet's literally-stated path; a cheap, intentional deviation, noted here). Runs the script twice
@@ -18817,4 +18819,39 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   packet, given both are named but unresolved here.
 - Time spent / subagents used: no subagents (EGM §2B/§4 skipped per the executor rule). EGM: §1 critique and §2A
   checklist at `cache/egm/road-ghost-flicker-1-checklist.md` (uncommitted, this worktree), baseline `a19bde88`.
-- **CI:** pending — pushing this commit next.
+- **CI:** `46219388405` on `9334f70f` — green on the first push.
+
+### Fix round 1 of 2 (orchestrator review of `9334f70f`, 2026-11-29)
+
+The `viewer.cpp`/`play.cpp` fix itself was accepted unchanged. Tests/evidence only:
+
+1. **Step 6 determinism test was trivial (ran zero turns).** Added a second `play_test.cpp` case: two `PlayRunner`s
+   on independently-constructed `empty_world()`s, both driven through `kTurns = 5` turns with `ManualClock`;
+   runner A gets a *changed* road probe requested before every poll (so `answer_inspection_while_paused()` does
+   real work, not an early-return no-op, on every pump); confirms the answer lands, both runners' `turn` actually
+   reaches `kTurns - 1` (0-based), and `state_hash()` is identical between the two. Kept the original "answered
+   within one poll" case unchanged, as asked.
+2. **`tool.road.drawn_shaped` is now checked after every `wait fact tool.road.ready == 1`** (rot1, rot2, rot3, the
+   fifth-tile stability check), not just rot0. At `sea_drag_settled` it is **reported, not asserted**: `1` —
+   the sim still computes shaped geometry for a refused path (shaping and validity are separate checks), so this
+   is not itself surprising, just recorded per the owner's "not asserted" instruction.
+3. **First frame of a drag:** added `expect fact tool.road.drawn_shaped == 0` and a `drag_first_frame` screenshot
+   immediately after `ldown-land 1254 530` (one frame, no extra wait). Confirmed deterministic across 4 repeated
+   runs — no sleep or hook added; the 10 ms sim-poll round trip reliably hasn't landed within one CPU-dummy-driver
+   frame in this environment.
+4. Screenshots copied to `C:\Users\altin\Pictures\anno-review\ROAD-GHOST-FLICKER-1\`: `flicker_rot0-3.png`,
+   `drag_first_frame.png` at the top level, `enhanced\` and `original\` each holding `sea_drag_shore/mid/settled.png`
+   (11 files total).
+5. Reworded the post-fix `unshaped_frames == 0` claim: it holds **by construction** (`recs` is never
+   `&road_ghost_path_` after the fix, so the counter's increment condition can't fire), not "verified across
+   repeated runs" — the pre-fix 43/46 is the measured evidence that the condition used to fire.
+6. Fixed the broken sentence in the `CMakeLists.txt` comment above `viewer_wiring_road_ghost_flicker`.
+
+Gates re-run: `anno_app_tests` 414/414 (the new case passing after an off-by-one fix on `turn`'s 0-based index),
+`viewer_wiring_ui_roads*`/`viewer_wiring_road_ghost_flicker*` (6/6), clang-format clean, `check_unix_warnings.sh`
+in WSL — passed.
+- Numstat for this round (`git diff --numstat 9334f70f HEAD`): `docs/orchestration/REPORTS.md` +37-3;
+  `src/app/CMakeLists.txt` +3-3; `src/app/tests/play_test.cpp` +57-0;
+  `tools/test/viewer_wiring/road_ghost_flicker.script` +13-0. No deletions anywhere; nothing crosses the
+  deletion-guard threshold.
+- **CI:** pending this round's push.

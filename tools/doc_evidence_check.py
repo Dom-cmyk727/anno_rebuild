@@ -298,18 +298,23 @@ def module(root, a):
     return pe(fpath(root, a["module"]))
 
 
+def va_of(root, a):
+    """The cited address; with "rva": true it is relative to the image base (the HE x64 notes)."""
+    return int(a["va"], 16) + (module(root, a)["base"] if a.get("rva") else 0)
+
+
 def k_pe_bytes(root, a):
-    return pe_read(module(root, a), int(a["va"], 16), a["n"]).hex()
+    return pe_read(module(root, a), va_of(root, a), a["n"]).hex()
 
 
 def k_pe_cstr(root, a):
-    return pe_cstr_at(module(root, a), int(a["va"], 16))
+    return pe_cstr_at(module(root, a), va_of(root, a))
 
 
 def k_pe_ref_str(root, a):
     """The C string an instruction at va loads: push imm32 (68) or mov r32, imm32 (b8..bf)."""
     p = module(root, a)
-    ins = pe_read(p, int(a["va"], 16), 5)
+    ins = pe_read(p, va_of(root, a), 5)
     if ins[0] != 0x68 and not 0xB8 <= ins[0] <= 0xBF:
         raise ValueError(f"{a['va']}: not push/mov imm32 (byte {ins[0]:02x})")
     return pe_cstr_at(p, struct.unpack_from("<I", ins, 1)[0])
@@ -317,7 +322,7 @@ def k_pe_ref_str(root, a):
 
 def k_pe_xref(root, a):
     p = module(root, a)
-    va = int(a["va"], 16)
+    va = va_of(root, a)
     if not pe_sec(p, va)[0]["code"]:
         return False
     return va in pe_xrefs(fpath(root, a["module"]))
@@ -325,8 +330,8 @@ def k_pe_xref(root, a):
 
 def k_pe_dref(root, a):
     """A data address (vtable, table, global) that some dword or call in the module points at."""
-    pe_sec(module(root, a), int(a["va"], 16))
-    return int(a["va"], 16) in pe_xrefs(fpath(root, a["module"]))
+    pe_sec(module(root, a), va_of(root, a))
+    return va_of(root, a) in pe_xrefs(fpath(root, a["module"]))
 
 
 def k_glob_size_sum(root, a):

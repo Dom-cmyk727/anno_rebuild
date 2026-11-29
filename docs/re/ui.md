@@ -1423,7 +1423,7 @@ and `BEWOHNTYPE` records).
 ### 11.1 The icon set: four figures, one per status code (D + P)
 
 `AnnoWelt` `0x10073010(code, on)` takes the figure id from the u16 table at **`0x100c92b0`**, indexed
-by the code (`movzx ecx, word [edi*2 + 0x100c92b0]`, `0x10073114`): `1555, 1570, 1572, 1571` (P: the 8
+by the code (`xor ecx, ecx` at `0x10073112`, then `mov cx, word [edi*2 + 0x100c92b0]`, `0x10073114`: a zero-extended word): `1555, 1570, 1572, 1571` (P: the 8
 bytes `13 06 22 06 24 06 23 06`). The figures in `FigurenHeader.dat` (P, `tools/figuren.py dump`):
 
 | Code | Figure | `BEWOHNTYPE` | Colour table (palette 1; palette 0 is `Stillegen01_01.PCX` in all four) | Picture (decoded, group 0) | Meaning | Help text (P, `help/*.htm`, English) |
@@ -1481,7 +1481,7 @@ Rules around it (D):
   unported, `docs/sim/state.md` Appendix C). Every direct caller passes code 1 or 2 and input index 0;
   code 3 only comes from the rewrite, and nothing sets bit 4.
 - **A repeat above 65 535 never falls due.** The due test masks the elapsed time to 16 bits
-  (`and ecx, 0xffff`, `0x10072f1a`) and returns while `repeat > elapsed` (`jg`, `0x10072f20`). So the
+  (`and ecx, 0xffff`, `0x10072f1a`) and returns while `repeat > elapsed` (`cmp eax, ecx; jg` at `0x10072f20`). So the
   small farm's icon 1 **never appears** (its status code is still set; `production.md` §4.5, ISS-150),
   and neither does the whaler's icon 1 (a new case of the same issue; the whaler is unported). Their
   icon 2 (45 000) works. The sim's `StatusTracker::report` keeps the u16 elapsed time and so

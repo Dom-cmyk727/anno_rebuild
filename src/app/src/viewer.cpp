@@ -906,6 +906,20 @@ class Viewer {
     bool road_probe_matched_ = false;
     std::size_t road_ghost_drawn_ = 0;
     bool last_road_commit_matched_preview_ = false;
+    /// ROAD-GHOST-FLICKER-1: the path road_ghost_shaped_ was validated against (set only on a
+    /// match, never cleared on a mismatch), and ghost_refresh's own previous-call state, used by
+    /// tool.road.probe_lost.
+    std::vector<sim::PlacementWire> road_ghost_shaped_path_;
+    std::optional<sim::TileXY> prev_hover_;
+    bool prev_road_probe_matched_ = false;
+    /// ROAD-GHOST-FLICKER-1: cumulative counts for the new dev-script facts (never reset
+    /// mid-session). road_unshaped_frames_ is mutable: road_ghost_previews is const but is the
+    /// one place, shared by both draw paths, that decides shaped vs. unshaped each frame.
+    std::size_t road_probe_lost_ = 0;
+    mutable std::size_t road_unshaped_frames_ = 0;
+    /// ROAD-GHOST-FLICKER-1: tool.road.drawn_shaped -- this frame's own shaped-and-drawn state
+    /// (also mutable, set inside road_ghost_previews).
+    mutable bool road_drawn_shaped_ = false;
     [[nodiscard]] std::vector<Preview> road_ghost_previews(const render::Scene& scene,
                                                            std::uint64_t time) const;
     /// Asks the sim about the record a click would send (PlayRunner::request_build_probe) and
@@ -3037,15 +3051,28 @@ void Viewer::refresh_visibility_title() {
 std::vector<Preview> Viewer::road_ghost_previews(const render::Scene& scene,
                                                  std::uint64_t time) const {
     std::vector<Preview> out;
+    road_drawn_shaped_ = false;
     if (dev_ == nullptr || !dev_->land_road_armed()) {
         return out;
     }
     const std::size_t n = std::min(road_ghost_plan_.draw_count, road_ghost_path_.size());
-    // ROADS-2b: the shaped pieces when the sim answered (the path's records first, then the
-    // rewritten neighbours, drawn only with the whole path, as their shapes assume it).
-    const bool shaped = road_ghost_shaped_.size() >= road_ghost_path_.size();
-    const std::vector<sim::PlacementWire>& recs = shaped ? road_ghost_shaped_ : road_ghost_path_;
-    const std::size_t total = shaped && n == road_ghost_path_.size() ? recs.size() : n;
+    // ROADS-2b/ROAD-GHOST-FLICKER-1: the shaped pieces when the held answer is still for this
+    // frame's freshly rebuilt path (the path's records first, then the rewritten neighbours,
+    // drawn only with the whole path, as their shapes assume it). A held answer that no longer
+    // matches (tile moved, or the cursor rotation changed the path shape) is unrelated: draw
+    // nothing rather than road_ghost_path_'s raw, unshaped records (rows 2/3's flicker) --
+    // tool.road.unshaped_frames below should read 0 once this holds.
+    static const std::vector<sim::PlacementWire> kNoRecords;
+    const bool shaped = !road_ghost_path_.empty() && road_ghost_shaped_path_ == road_ghost_path_;
+    road_drawn_shaped_ = shaped && !road_ghost_shaped_.empty();
+    const std::vector<sim::PlacementWire>& recs = shaped ? road_ghost_shaped_ : kNoRecords;
+    // tool.road.unshaped_frames: a frame that draws road_ghost_path_'s raw, unshaped records
+    // (rows 2/3's flicker) -- structurally never true below, since `recs` is only ever
+    // road_ghost_shaped_ or empty; this is a regression guard, not dead instrumentation.
+    if (&recs == &road_ghost_path_) {
+        ++road_unshaped_frames_;
+    }
+    const std::size_t total = !shaped ? 0 : (n == road_ghost_path_.size() ? recs.size() : n);
     out.reserve(total);
     for (std::size_t i = 0; i < total; ++i) {
         const sim::PlacementWire& rec = recs[i];
@@ -3083,14 +3110,26 @@ bool Viewer::ghost_refresh() {
         if (play_ != nullptr) {
             play_->runner().request_road_probe(probe);
             const auto snap = play_->runner().snapshot();
-            road_ghost_shaped_.clear();
+            // ROAD-GHOST-FLICKER-1: a mismatch no longer clears the held answer (it only gets
+            // replaced by a fresh match); road_ghost_previews compares road_ghost_shaped_path_
+            // against the freshly rebuilt road_ghost_path_ each frame to decide whether the held
+            // answer is still relevant.
             if (snap && snap->road_probe && snap->road_probe->probe == probe) {
                 verdict = snap->road_probe->check;
                 road_ghost_shaped_ = snap->road_probe->shaped;
+                road_ghost_shaped_path_ = road_ghost_path_;
             }
         }
         const auto verdict_before = ghost_verdict_;
         road_probe_matched_ = verdict.has_value();
+        // ROAD-GHOST-FLICKER-1: tool.road.probe_lost -- the hover tile held steady but the match
+        // that was true last call is false this call.
+        if (prev_hover_ && *prev_hover_ == *hover && prev_road_probe_matched_ &&
+            !road_probe_matched_) {
+            ++road_probe_lost_;
+        }
+        prev_hover_ = hover;
+        prev_road_probe_matched_ = road_probe_matched_;
         road_ghost_plan_ =
             plan_road_ghost(RoadGhostInputs{true, pointer_on_chrome, road_ghost_path_.size(),
                                             verdict, ghost_, ghost_blink_.hidden()});
@@ -3113,8 +3152,11 @@ bool Viewer::ghost_refresh() {
 
     road_ghost_path_.clear();
     road_ghost_shaped_.clear();
+    road_ghost_shaped_path_.clear();
     road_ghost_plan_ = {};
     road_probe_matched_ = false;
+    prev_hover_.reset();
+    prev_road_probe_matched_ = false;
     GhostInputs in;
     in.pointer_on_chrome = pointer_on_chrome;
     std::optional<BuildProbe> probe;
@@ -3765,6 +3807,12 @@ void Viewer::script_tick() {
             : std::string("pending");
     st.facts["tool.road.drawn"] = std::to_string(road_ghost_drawn_);
     st.facts["tool.road.commit_matched_preview"] = last_road_commit_matched_preview_ ? "1" : "0";
+    // ROAD-GHOST-FLICKER-1: cumulative counts, never reset mid-session (docs/ui.md does not exist;
+    // the rest of the tool.road.* facts are only named here and in the .script files that read
+    // them -- a facts-index doc is its own, separate ticket, not this one).
+    st.facts["tool.road.unshaped_frames"] = std::to_string(road_unshaped_frames_);
+    st.facts["tool.road.probe_lost"] = std::to_string(road_probe_lost_);
+    st.facts["tool.road.drawn_shaped"] = road_drawn_shaped_ ? "1" : "0";
     // ROADS-2b: the sim's shaped pieces for the current road preview, "id:rotation" per record in
     // record order (the path, then the rewritten neighbours), or "none". A straight's cosmetic
     // variant (2521-2524, the variant deck) is folded to its family's first straight.

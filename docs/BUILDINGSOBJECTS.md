@@ -553,6 +553,12 @@ scripted rebuild session, **H** = HE pixels from the owner's recording.
    outline** (only the Default cursor draws it, PB section 4.1) and **no fertility bar**. When the preview has no valid
    record and no path (`[B-0x18] == 0` and `[B-0x14] == 0`) the draw `0x1004b7f0` draws the yellow empty rectangle
    `0x10041050` (`0xffff00`) on the hovered tile.
+   **Rebuild (ROAD-GHOST-FLICKER-1, 2026-11-29):** the rebuild's road ghost is a window overlay (not written into
+   the island, unlike the original's own draw above), answered by the sim once per `mp_turn_real_ms` (100 ms) turn
+   or, now, once per `mp_step_real_ms` (10 ms) poll of the running loop too (not only while paused, like the
+   original's own single-frame reshape-and-draw). A held, still-matching shaped answer is kept and redrawn while a
+   fresh one is pending; an answer whose path no longer matches the current hover is dropped and nothing is drawn,
+   never the raw unshaped path (the fixed flicker, rows 2/3 of `road_sea_dock-report.md`).
 10. **Commit (D `0x1004b5c7`-`0x1004b69e`).** Release: the ids are re-picked from the stored random bytes, the check runs
     with `0x9000000` (`0x8000000` cost, `0x1000000` apply path), and the valid prefix (n+1 records) goes to the sink
     `[B+0x58]` slot `+0x54(9, records, n, city, 0)`: commit **kind 9**, which stops at the first record the apply

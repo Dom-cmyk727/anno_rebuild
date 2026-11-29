@@ -1,0 +1,102 @@
+# ROAD-GHOST-FLICKER-1: reproduces rows 2 (lone-tile rotation flip), 3 (drag falls back to
+# unshaped mid-drag) and 13(a) (valid ghost on sea, sand-coloured patch in Enhanced water) through
+# tool.road.unshaped_frames/probe_lost (cumulative, never reset) and tool.road.drawn_shaped
+# (per-frame). Land rotation tiles and the L-drag reuse ui_roads_shape.script's own proven
+# coordinates; the sea segment (1060,442) -> (1042,442) was probed fresh for this packet:
+# 1048-1060 is in-territory and buildable (tool.ghost == valid), 1040-1046 is OutOfIsland (open
+# sea outside the city's territory, tool.ghost.verdict == OutOfIsland).
+resize 1024 768
+look 1150 516
+wait frames 5
+key b
+wait frames 5
+
+# Open the Roads category and arm dirt road 2520 (as ui_roads_shape.script does).
+click_px 770 372
+wait frames 3
+expect fact ui.category == roads
+click_px 833 330
+wait frames 3
+expect fact tool.armed == 2520
+
+# Row 2: a lone tile across four distinct cursor rotations, then a fifth repeat of rotation 3 to
+# confirm it stays stable twice. No `wait fact tool.road.ready` between moves (that is the point:
+# rows 2/3's flicker is a lag between the pointer and the sim's matched answer).
+hover-land 1150 516
+wait frames 1
+hover-land 1151 516
+wait frames 1
+hover-land 1152 517
+wait frames 1
+hover-land 1151 517
+wait frames 1
+wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
+screenshot flicker_rot0
+hover-land 1150 516
+wait fact tool.road.ready == 1
+screenshot flicker_rot1
+hover-land 1151 517
+wait fact tool.road.ready == 1
+screenshot flicker_rot2
+hover-land 1150 517
+wait fact tool.road.ready == 1
+screenshot flicker_rot3
+note fact tool.road.shaped
+hover-land 1150 518
+wait fact tool.road.ready == 1
+expect fact tool.road.shaped same
+
+# Row 3: an L-drag of 8 tiles (ui_roads_shape.script's own proven L), one tile per frame, then
+# holds still 30 frames -- the second, still-unfound cause of row 3 is a constant hover that still
+# flickers; this at least exercises the drag path and the hold.
+look 1257 531
+wait frames 3
+ldown-land 1254 530
+lmove-land 1255 530
+wait frames 1
+lmove-land 1256 530
+wait frames 1
+lmove-land 1257 530
+wait frames 1
+lmove-land 1258 530
+wait frames 1
+lmove-land 1259 530
+wait frames 1
+lmove-land 1259 531
+wait frames 1
+lmove-land 1259 532
+wait frames 1
+wait fact tool.road.ready == 1
+wait frames 30
+lup-land 1259 532
+wait outcome
+wait drawn
+
+# Row 13(a): shore to open sea, one tile per frame via lmove-sea (ldrag_px cannot do an
+# incremental per-tile walk). Three screenshots: the shore tile, mid-drag over sea, the final
+# settled tile (the pixel check compares these against the sand-colour reference crop).
+look 1050 442
+wait frames 3
+expect fact tool.armed == 2520
+ldown-land 1060 442
+wait frames 1
+screenshot sea_drag_shore
+lmove-land 1056 442
+wait frames 1
+lmove-land 1052 442
+wait frames 1
+lmove-sea 1048 442
+wait frames 1
+screenshot sea_drag_mid
+lmove-sea 1044 442
+wait frames 1
+lmove-sea 1042 442
+wait frames 1
+screenshot sea_drag_settled
+
+# Acceptance: no frame ever drew the raw unshaped records. probe_lost is step 3's own finding
+# (stopped and reported, not fixed here, per the packet's own allowance) -- not asserted to 0.
+expect fact tool.road.unshaped_frames == 0
+quit

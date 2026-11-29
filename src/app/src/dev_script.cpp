@@ -277,7 +277,8 @@ std::string outcome_text(const std::optional<CommandOutcome>& o) {
 int arity(const std::string& verb) {
     if (verb == "look" || verb == "pan" || verb == "lookw" || verb == "sail" || verb == "rdown" ||
         verb == "rup" || verb == "click-land" || verb == "ldown-land" || verb == "lmove-land" ||
-        verb == "lup-land" || verb == "hover-land" || verb == "hover-sea" || verb == "lpan") {
+        verb == "lup-land" || verb == "hover-land" || verb == "hover-sea" || verb == "lmove-sea" ||
+        verb == "lpan") {
         return 2;
     }
     if (verb == "pick-ship" || verb == "lookship") {
@@ -767,7 +768,8 @@ DevScriptAction DevScript::step(const DevScriptState& st) {
                 std::pair{std::atof(x->second.c_str()) + 0.5, std::atof(y->second.c_str()) + 0.5};
         } else if (s.verb == "sail" || s.verb == "rdown" || s.verb == "rup" ||
                    s.verb == "click-land" || s.verb == "ldown-land" || s.verb == "lmove-land" ||
-                   s.verb == "lup-land" || s.verb == "hover-land" || s.verb == "hover-sea") {
+                   s.verb == "lup-land" || s.verb == "hover-land" || s.verb == "hover-sea" ||
+                   s.verb == "lmove-sea") {
             const auto t = tile_arg(0);
             std::optional<std::pair<double, double>> px;
             if (t && st.frame != nullptr) {
@@ -783,7 +785,11 @@ DevScriptAction DevScript::step(const DevScriptState& st) {
             }
             const std::pair<float, float> at{static_cast<float>(px->first / st.density),
                                              static_cast<float>(px->second / st.density)};
-            if (s.verb == "lmove-land") {
+            if (s.verb == "lmove-land" || s.verb == "lmove-sea") {
+                // ROAD-GHOST-FLICKER-1: an incremental sea drag -- ldrag_px/ldown_px/ldown-land
+                // only ever press-move-release between two fixed points, with no per-tile step,
+                // so dragging over open sea one tile at a time needs this verb, mirroring
+                // lmove-land but with land_pick (above) false, so `at` comes from sea_pixel.
                 push_motion(act.events, at, SDL_BUTTON_LMASK);
             } else if (s.verb == "lup-land") {
                 push_motion(act.events, at, SDL_BUTTON_LMASK);

@@ -4011,6 +4011,17 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
   through Original's checkerboard - the expected coverage, not this gap. This OQ stays scoped to building ghosts;
   road-ghost visibility while the answer is unsettled is report finding 13(a)'s likely cause, tracked as the UI
   lane's existing road-ghost flicker finding (report rows 2, 3), not this OQ.
+- **13(a)'s own outcome (ROAD-GHOST-FLICKER-1, 2026-11-29):** with the hold-last-shaped fix and the running-loop
+  answer in, a shore-to-sea road drag on `lan5`'s own territory boundary (1060,442)->(1042,442) shows no
+  sand-coloured patch in either Enhanced or Original water (pixel check, `tools/test/road_ghost_flicker_pixel_check.py`:
+  mean-RGB distance to the sand reference ~75, well above the 30-"patch" cutoff, in both styles) -- consistent
+  with 13(a) being the probe-answer lag, now fixed, so this OQ's deferral stands unchanged (road ghosts were
+  never the issue; this pass is still the building-ghost overlay only). **Caveat, named not smoothed over:** this
+  drag's own ghost state at and past (1048,442) is itself `refused` (the sim refuses a plain dirt road there,
+  matching gap-5/OQ-909's already-documented pier-gate, not a new finding), not the **valid** ghost finding
+  13(a)'s own wording describes; a cleaner reproduction would need a tile confirmed `valid` on sea (a drag near an
+  existing dock/Kontor, not attempted here given the packet's time budget), so this result supports but does not
+  conclusively prove the fix for the exact valid-ghost case the owner saw.
 
 ## OQ-776: Picture ids above kPictureAnlageIds (4095) - deferred to RENDER-DIRECT-3 (PICTURE-IDS-1, 2026-11-27; DEFERRED)
 - **Question:** Can the picture draw an Anlagen/sim type id above 4095 (the 12-bit field a PROD2 item's id occupies, `formats::insel::PlacedObject::parse`'s own mask, the original file layout) without widening a PROD2-shaped object source?

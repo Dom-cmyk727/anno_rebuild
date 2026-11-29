@@ -1129,6 +1129,31 @@ TEST_CASE("play: the sim thread matches run_turn") {
     CHECK(runner.state_hash() == direct.state_hash());
 }
 
+TEST_CASE("play: ROAD-GHOST-FLICKER-1 -- a road probe is answered within a poll of the running "
+          "loop, not only while paused, and the sim's state is unaffected") {
+    ManualClock clock{std::chrono::milliseconds(0)};
+    anno::app::PlayRunner runner(empty_world(), 100, &clock);
+    runner.start();
+    const auto budget = std::chrono::seconds(2);
+    REQUIRE_MESSAGE(clock.wait_until_sleeping(budget), "never slept");
+    const auto before_hash = runner.state_hash();
+    REQUIRE_FALSE(runner.snapshot()->road_probe.has_value());
+
+    const anno::app::RoadPathProbe probe{
+        anno::sim::CityRef{}, {anno::sim::PlacementWire{anno::sim::TypeId{1}, 0, 0, 0, 0, 0}}};
+    runner.request_road_probe(probe);
+    // One poll (one sleep/release cycle), not a whole turn: the running loop answers it before
+    // the next sleep, the same function the pause path uses.
+    REQUIRE_MESSAGE(clock.release_and_wait(budget), "stalled");
+    const auto snap = runner.snapshot();
+    REQUIRE(snap->road_probe.has_value());
+    CHECK(snap->road_probe->probe == probe);
+    // Read-only: the sim's own state (and so every other sim test) is unaffected by answering a
+    // road probe from the running loop.
+    CHECK(runner.state_hash() == before_hash);
+    runner.stop();
+}
+
 TEST_CASE("play component: turn cost on the heavy endless scenario") {
     const auto dir = anno::test::game_dir();
     if (!dir) {

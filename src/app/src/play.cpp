@@ -691,6 +691,11 @@ void PlayRunner::loop() {
             if (soon < wake) {
                 wake = soon;
             }
+            // ROAD-GHOST-FLICKER-1: answer a changed inspect/build/road probe within this poll
+            // rather than waiting for the next turn, same as while paused; the function's own
+            // early return (nothing changed) makes this a no-op most polls. Read-only: the sim's
+            // own state and code are untouched.
+            answer_inspection_while_paused();
             schedule_->sleep_until(wake);
             continue;
         }

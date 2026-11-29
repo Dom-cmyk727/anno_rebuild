@@ -524,8 +524,8 @@ def k_x_inc_size_diffs(root, a):
         raise OSError("x_ kinds need ANNO1503_GAME_DIR as well")
     g = {n: i for n, i in inc_recs(DIRS["gog"], a)}
     h = {n: i for n, i in inc_recs(root, a)}
-    gs = {e["id"]: (e["width"], e["height"]) for e in tex_entries(DIRS["gog"], a | {"file": a["tex"]})}
-    hs = {e["id"]: (e["width"], e["height"]) for e in tex_entries(root, a | {"file": a["tex"]})}
+    gs = {e["id"]: (e["width"], e["height"]) for e in tex_entries(DIRS["gog"], dict(a, file=a["tex"]))}
+    hs = {e["id"]: (e["width"], e["height"]) for e in tex_entries(root, dict(a, file=a["tex"]))}
     return sum(1 for n in g if n in h and gs.get(g[n]) != hs.get(h[n]))
 
 

@@ -64,6 +64,7 @@ GOOD = [
     dict(id="t-6", anchor="Function `0x10001010` (`cmp edi, 6`)", kind="pe_bytes", args=dict(module="m.dll", va="0x10001010", n=3), expect=dict(gog="83ff06")),
     dict(id="t-7", anchor="Function `0x10001010`", kind="pe_xref", args=dict(module="m.dll", va="0x10001010"), expect=dict(gog=True)),
     dict(id="t-8", anchor="`0x10001005` pushes the string `HELLO`", kind="pe_ref_str", args=dict(module="m.dll", va="0x10001005"), expect=dict(gog="HELLO")),
+    dict(id="t-9", anchor="Function `0x10001010` (`cmp edi, 6`)", kind="pe_bytes", args=dict(module="m.dll", va="0x1010", n=3, rva=True), expect=dict(gog="83ff06"), anchor_value=False),
 ]
 
 

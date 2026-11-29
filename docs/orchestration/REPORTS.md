@@ -18649,3 +18649,57 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   EGM §1/§2A not applicable (no build/design decision, a review-and-file-only task).
 - **CI:** not run (docs-only addition, no `src/`/`.github/`/`tools/` touched); orchestrator can run the standard
   docs-only gate on this branch before merging.
+
+## UI-PAUSE-2a — the pause box shows "Pause!" and "Continue game" — 2026-11-29 — status: READY FOR REVIEW
+- **BLUF:** `data/ui/hud.txt`'s `pause_text`/`pause_label` pointed at `Texte.dat` `MESSAGEBOX` indices 27/19
+  ("Player bankrupt!"/"Back") instead of 24/16 ("Pause!"/"Continue game") — UI-PAUSE-1's own miscount. Fixed the
+  two indices, corrected the four records that repeated 27/19, made `ui_dynamic_draw_check.py` catch a wrong
+  string instead of passing for any index, and confirmed 0 differing pixels against GOG's `f15_pause.png`.
+- Branch: `task/UI-PAUSE-2a` off `origin/main` `f3d3bd3d`; worktree:
+  `E:\anno1503-worktrees\anno1503-UI-PAUSE-2a`.
+- **Step 1 (stop-gate):** `python -I tools/text.py texte --full` on the game folder's `Texte.dat`, `MESSAGEBOX`
+  section (56 lines from line 2171): line 16 = `"Continue game"`, line 19 = `"Back"`, line 24 = `"Pause!"`,
+  line 27 = `"Player bankrupt!"` — matches the packet exactly; no stop needed.
+- **Fix:** `data/ui/hud.txt` lines 97-98, `text_index 27`→`24` and `19`→`16`; no lookup code changed. Corrected
+  the four records that stated 27/19: the `hud.txt` comment (93-96), `fixed_text_of`'s comment
+  (`src/app/src/ui_mock.cpp` 637-638), `docs/re/ui.md` §9.4 (1354, 1360-1362, keeping the already-measured
+  positions/widths), and OQ-908 (`docs/open-questions.md`, noting its "no code stores 27 next to 19" line
+  searched for the wrong pair and that search wasn't repeated for 24/16). Marked OQ-684's "24/16 assumed" as
+  confirmed. `REPORTS.md` history (e.g. the line-18410 area) left untouched.
+- **The test fix:** `tools/test/ui_dynamic_draw_check.py` — before the pause row's capture check, a language
+  check (skips the string check, no failure, if the game folder's `MESSAGEBOX` line 16 isn't `"Continue game"`)
+  and a string check (reads each element's `text_index` from the parsed `hud.txt`, as `with_text` does, and fails
+  unless `texte_line` returns `"Pause!"`/`"Continue game"`). **Negative control:** set `hud.txt` back to 27/19 and
+  re-ran — failed exactly as expected (`pause_text text_index 27 is b'Player bankrupt!', expected b'Pause!'`;
+  `pause_label text_index 19 is b'Back', expected b'Continue game'`), then restored to 24/16 and re-ran green.
+  Confirms the check was previously unable to catch this class of bug (it built its "expected" image from the
+  same index the build used, so any index passed) and now can.
+- **Glyph compare (step 5, not a CI test — `f15_pause.png` isn't in git):** one-off script,
+  `cache/ui-pause-2a/glyph_compare.py` (uncommitted), captured our frame the same way
+  `ui_dynamic_draw_check.py` does (`--renderer cpu`, `SDL_VIDEODRIVER=dummy`, the same dev-script) and compared
+  against `E:\anno1503-worktrees\anno1503-UI-1\cache\orig\ui-1\shots\f15_pause.png`: **0 differing pixels** over
+  the alpha-255 glyph mask in both rectangles, 0 partial-alpha pixels, white-glyph-pixel counts match exactly on
+  both sides (`pause_text` 163/163, `pause_label` 368/368 — the 368 figure matches `docs/re/ui.md` 9.4's own
+  earlier count).
+- Screenshot: `C:\Users\altin\Pictures\anno-review\UI-PAUSE-2a\hud_paused_1024x768.png` (1024 x 768).
+- Gates:
+  - msvc build (`anno1503` target): green.
+  - CTest `ui_dynamic_draw_check` and `viewer_wiring_ui_pause_gpu`: both passed (`ANNO1503_GAME_DIR` set to the
+    owner's game folder).
+  - `tools/check_unix_warnings.sh` in WSL Ubuntu: passed, exit 0.
+  - Hosted CI: pending this push.
+- No check, oracle or spec was edited to force a pass; `ui_dynamic_draw_check.py` was made stricter, not looser,
+  and the negative control proves it (owner rule 2026-11-28).
+- Numstat (`git diff --numstat f3d3bd3d HEAD`): `data/ui/hud.txt` +3-3; `docs/open-questions.md` +8-5;
+  `docs/re/ui.md` +4-3; `src/app/src/ui_mock.cpp` +2-2; `tools/test/ui_dynamic_draw_check.py` +16-0;
+  `docs/orchestration/REPORTS.md` +<this entry>-0. No deletions anywhere; nothing crosses the deletion-guard
+  threshold.
+- Decisions and reasoning: left `data/ui/hud.txt`'s comment attribution as "UI-PAUSE-1/UI-PAUSE-2a" (both tags)
+  rather than rewriting UI-PAUSE-1's own history, matching the packet's "REPORTS.md history is not rewritten"
+  instruction extended to other historical comments. Did not redo OQ-908's "which code builds the descriptor"
+  research for 24/16, per the packet's explicit scope limit.
+- For the orchestrator/owner to check: the owner's in-viewer check of the pause box before landing (packet
+  Acceptance); whether OQ-908's unresolved "no code stores 24 next to 16" search is worth a future packet.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per the executor rule). EGM: §1 critique and §2A
+  checklist at `cache/egm/ui-pause-2a-checklist.md` (uncommitted, this worktree), baseline `f3d3bd3d`.
+- **CI:** pending — pushing this commit next.

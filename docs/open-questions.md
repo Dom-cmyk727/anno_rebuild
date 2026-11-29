@@ -3483,11 +3483,12 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
 - **How to resolve:** read the frame's `+0x58` handler for 0x10; the options packet's HE recording (`ui-options-mainmenu-1.md`, R2 door steps).
 
 ## OQ-684: The pause box texts and which screens pause (UI-PANELS-PREP, 2026-11-16; OPEN)
-- **Status:** open
+- **Status:** open (the texts sub-question is now ANSWERED, UI-PAUSE-2a, 2026-11-29: see below)
 - **Area:** UI / original code
 - **Spec:** [`docs/re/ui-options-mainmenu.md`](re/ui-options-mainmenu.md) (section numbers in this entry are that spec's); draft packet `docs/orchestration/tasks/ui-options-mainmenu-1.md`.
-- **Question:** Which texts does the pause box use (`MESSAGEBOX` 24 / 16 assumed); does the gear tab or any options page pause the game; does P work while a menu page is open?
-- **What we know:** The box is `MESSAGEBOX_BK` at (222, 191) with one `MESSAGEBOX_BUTTONS` button at (286, 500) (`ui.md` 9.4, `f15_pause`); texts 24 "Pause!" and 16 "Continue game" exist (P); the statistics screen appears to pause, inferred from `ui_5` only (OQ-670).
+- **Question:** Which texts does the pause box use — **confirmed by UI-PAUSE-2a (2026-11-29): `MESSAGEBOX` 24 / 16**,
+  not an assumption; does the gear tab or any options page pause the game; does P work while a menu page is open?
+- **What we know:** The box is `MESSAGEBOX_BK` at (222, 191) with one `MESSAGEBOX_BUTTONS` button at (286, 500) (`ui.md` 9.4, `f15_pause`); texts 24 "Pause!" and 16 "Continue game" exist (P, confirmed against the owner's game folder's `Texte.dat` and glyph-matched against `f15_pause.png`, UI-PAUSE-2a); `data/ui/hud.txt`'s `pause_text`/`pause_label` previously pointed at the wrong indices 27/19 (a miscount, not a different rule), fixed by UI-PAUSE-2a; the statistics screen appears to pause, inferred from `ui_5` only (OQ-670).
 - **How to resolve:** read the pause box builder; the options packet's HE recording (`ui-options-mainmenu-1.md`, R2 pause step).
 
 ## OQ-685: Choose game: folders, headings and icons (UI-PANELS-PREP, 2026-11-16; OPEN)
@@ -4093,8 +4094,10 @@ avoid a collision once all three stack.
     shows no box and calls no SetSpeed (D). Either case `0x10007441` is not P, or P's pause runs elsewhere.
     UI-KEYS-1's behaviour (P pauses, the box shows) still matches the GOG shot `f15_pause` (P).
   - The generic message box is read (`docs/re/ui.md` §9.4): shown by `0x1000c6a0` (mode 6), closed by `0x1000c8c0`.
-  - The box's strings (UI-PAUSE-1 B, P): `Texte.dat` MESSAGEBOX 27 "Pause!" and 19 "Continue game", glyph-exact on
-    `f15_pause`. Which code builds the pause box's descriptor was not found: no code or data stores 27 next to 19.
+  - The box's strings (UI-PAUSE-1 B, P; **corrected UI-PAUSE-2a, 2026-11-29: `MESSAGEBOX` 24 "Pause!" and 16
+    "Continue game", not 27/19 — UI-PAUSE-1 B miscounted the section**), glyph-exact on `f15_pause`. Which code
+    builds the pause box's descriptor was not found: no code or data stores 27 next to 19, the pair UI-PAUSE-1 B
+    searched for by mistake; that search was not repeated for 24 next to 16 (open, UI-PAUSE-2a).
     The button's own press handler, inside the box object, was not found within the step's 1-hour limit.
   - **Rebuild (assumption, L):** the button resumes on the press, as P does, and every other press while paused is
     swallowed (`viewer.cpp`, UI-PAUSE-1 A).

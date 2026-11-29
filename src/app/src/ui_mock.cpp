@@ -634,8 +634,8 @@ std::string plank_text_of(TexCache& cache, const HudLayout& hud,
     return line != nullptr ? *line : std::string{};
 }
 
-/// UI-PAUSE-1: the fixed line of an element with `text_section` and `text_index` (the pause box's
-/// "Pause!" and "Continue game", Texte.dat MESSAGEBOX 27 and 19), or empty.
+/// UI-PAUSE-1/UI-PAUSE-2a: the fixed line of an element with `text_section` and `text_index` (the pause box's
+/// "Pause!" and "Continue game", Texte.dat MESSAGEBOX 24 and 16), or empty.
 std::string fixed_text_of(TexCache& cache, const HudLayout& hud, const char* element) {
     const UiElement* el = hud.element(element);
     if (el == nullptr || el->text_section.empty() || !el->text_index)

@@ -1351,15 +1351,16 @@ box. The frame's vtable is `0x1008664c`.
 | Close | slot `+0xb8` = `0x1000c8c0` | Frees the box (`0x1003ad40`), clears `[frame+0x18b8]`, mode 0. |
 | The box's sprites | `0x1003af2c`.. (`MESSAGEBOX_BK`), `0x1003afd0`.. (`MESSAGEBOX_BUTTONS`) | |
 
-Strings (`Texte.dat` `MESSAGEBOX`, 0-based): 27 = "Pause!", 19 = "Continue game". What the button's own press handler
+Strings (`Texte.dat` `MESSAGEBOX`, 0-based, `f15_pause.png`): 24 = "Pause!", 16 = "Continue game" (UI-PAUSE-2a:
+24/16, not 27/19 — the earlier count was a miscount, OQ-684/OQ-908). What the button's own press handler
 does (inside the box object) and how P opens the box are OQ-908. **Rebuild (UI-PAUSE-1 A):** while paused, a press on
 `pause_button` resumes as P does, and every other press is swallowed (a modal box; assumption, OQ-908).
 **Rebuild (UI-PAUSE-1 B):** the label is not part of sprite 1513 (none of its pixels is white; the shot has 368 white
 pixels over the button). Both strings are drawn in `MainSmall.zei` (byte-identical to `MainMedium`/`HelpNormal`),
 glyph-exact on `f15_pause` with 0 differing pixels:
-- "Pause!" (MESSAGEBOX 27) at (497, 349), 49 x 25, centre x 521. That is the parchment's centre + 10; the box's own
+- "Pause!" (MESSAGEBOX 24) at (497, 349), 49 x 25, centre x 521. That is the parchment's centre + 10; the box's own
   text gadget was not read.
-- "Continue game" (19) at (350, 523), 117 x 25, centred on the button.
+- "Continue game" (16) at (350, 523), 117 x 25, centred on the button.
 
 `hud.txt` `pause_text` / `pause_label` (`text_section MESSAGEBOX`, `text_index`), drawn by `draw_centred_text` on
 the CPU and GPU-overlay paths.

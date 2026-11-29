@@ -1,0 +1,141 @@
+# ROAD-GHOST-FLICKER-1 / ROAD-GHOST-RCA-1: the road ghost never flickers. Rows 2 (lone-tile
+# rotation flip), 3 (drag falls back to unshaped or empty frames mid-drag) and 13(a) (ghost on the
+# sea) of road_sea_dock-report.md, and the empty frames of roads_docks01.mp4 (tile crossings,
+# release). The window shapes the ghost itself in the frame it draws it (RoadTilesView::shape, the
+# sim's own reshaper), so every frame of a hover or drag draws the shaped ghost
+# (tool.road.drawn_shaped == 1), no armed valid ghost is ever drawn empty
+# (tool.road.gap_frames == 0), the window's shape equals the sim's answer for the same path
+# (tool.road.shape_mismatch == 0), and a released road stays drawn until the picture shows it
+# (tool.road.commit_held). Land tiles and the L-drag reuse ui_roads_shape.script's coordinates;
+# the sea segment (1060,442) -> (1042,442): 1048-1060 in territory, 1040-1046 OutOfIsland.
+resize 1024 768
+look 1150 516
+wait frames 5
+key b
+wait frames 5
+
+# Open the Roads category and arm dirt road 2520 (as ui_roads_shape.script does).
+click_px 770 372
+wait frames 3
+expect fact ui.category == roads
+click_px 833 330
+wait frames 3
+expect fact tool.armed == 2520
+
+# Row 2: a lone tile across four distinct cursor rotations, then a fifth repeat of rotation 3 to
+# confirm it stays stable twice. No `wait fact tool.road.ready` between moves (that is the point:
+# rows 2/3's flicker is a lag between the pointer and the sim's matched answer).
+hover-land 1150 516
+wait frames 1
+hover-land 1151 516
+wait frames 1
+hover-land 1152 517
+wait frames 1
+hover-land 1151 517
+wait frames 1
+wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
+screenshot flicker_rot0
+hover-land 1150 516
+wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
+screenshot flicker_rot1
+hover-land 1151 517
+wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
+screenshot flicker_rot2
+hover-land 1150 517
+wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.drawn_shaped == 1
+screenshot flicker_rot3
+note fact tool.road.shaped
+hover-land 1150 518
+wait fact tool.road.ready == 1
+wait frames 2
+expect fact tool.road.shaped same
+expect fact tool.road.drawn_shaped == 1
+
+# Row 3: an L-drag of 8 tiles (ui_roads_shape.script's own proven L), one tile per frame, then
+# holds still 30 frames -- the second, still-unfound cause of row 3 is a constant hover that still
+# flickers; this at least exercises the drag path and the hold.
+look 1257 531
+wait frames 3
+ldown-land 1254 530
+wait frames 1
+# ROAD-GHOST-RCA-1: the first frame of a drag already draws the shaped ghost (the window shapes
+# it itself; HE draws it in the same frame, roads_docks01.mp4). ROAD-GHOST-FLICKER-1 required
+# nothing here, which was the empty frame the owner rejected as flicker.
+expect fact tool.road.drawn_shaped == 1
+screenshot drag_first_frame
+lmove-land 1255 530
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+lmove-land 1256 530
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+lmove-land 1257 530
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+lmove-land 1258 530
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+lmove-land 1259 530
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+lmove-land 1259 531
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+lmove-land 1259 532
+wait frames 1
+expect fact tool.road.drawn_shaped == 1
+wait fact tool.road.ready == 1
+wait frames 30
+lup-land 1259 532
+# ROAD-GHOST-RCA-1: the released road stays drawn as its ghost until the picture shows it.
+wait frames 1
+expect fact tool.road.commit_held >= 1
+# The L crosses forest: the held road hides trees, and no tree is drawn over it before the
+# placed road is on screen (road_02.mp4 f2422-2425).
+expect fact tool.road.hold_hid_trees == 1
+wait outcome
+wait drawn
+wait frames 3
+expect fact tool.road.commit_held == 0
+expect fact tool.road.hold_tree_pops == 0
+
+# Row 13(a): shore to open sea, one tile per frame via lmove-sea (ldrag_px cannot do an
+# incremental per-tile walk). Three screenshots: the shore tile, mid-drag over sea, the final
+# settled tile (the pixel check compares these against the sand-colour reference crop).
+look 1050 442
+wait frames 3
+expect fact tool.armed == 2520
+ldown-land 1060 442
+wait frames 1
+screenshot sea_drag_shore
+lmove-land 1056 442
+wait frames 1
+lmove-land 1052 442
+wait frames 1
+lmove-sea 1048 442
+wait frames 1
+screenshot sea_drag_mid
+lmove-sea 1044 442
+wait frames 1
+lmove-sea 1042 442
+wait frames 1
+screenshot sea_drag_settled
+# These sea-drag tiles are refused (gap-5/OQ-909's pier gate), not valid, so drawn_shaped is not
+# asserted here (reported in docs/orchestration/REPORTS.md instead).
+
+# Acceptance: no frame ever drew the raw unshaped records. probe_lost is step 3's own finding
+# (stopped and reported, not fixed here, per the packet's own allowance) -- not asserted to 0.
+expect fact tool.road.unshaped_frames == 0
+# ROAD-GHOST-RCA-1: no frame with a valid road ghost armed drew it empty (the blank flicker), and
+# the window's shape always equalled the sim's own answer for the same path.
+expect fact tool.road.gap_frames == 0
+expect fact tool.road.shape_mismatch == 0
+quit

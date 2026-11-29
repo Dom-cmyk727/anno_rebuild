@@ -93,6 +93,16 @@ Wine runner is pre-authorized and must stay silent (`original-wine.md` §2.2). D
 | House growth without a market | OQ-T15-HOUSEGROW; not a UI layout fact |
 | Placement refuse vs place-unsupplied | OQ-T15-PLACEREFUSE; UI.1 records the refusal **display**, not the sim rule |
 
+### 0.10 History Edition files: what differs from the ids in this note (DOC-EVIDENCE-1, 2026-11-29)
+
+Everything in this note is GOG 2.0.0.5. The HE install's UI files were parsed with the same readers (`tools/tex.py`, `tools/text.py`, `tools/ui_layout.py`); `tools/doc_evidence_check.py` (`docs/evidence/claims-ui.json`) checks each line below against both installs (P).
+
+- **`fenster.tex` / `fenster.inc` ids move.** HE has **1 612** textures and **224** ACCESS names (GOG 1 606 / 218). Every GOG name is still there with the **same texture size** (0 of 218 differ). HE adds six names: `MAX_PIC2` 6, `BOTTOM_BAR_END` 7, `BOTTOM_BAR_TILEABLE` 8, `SIDE_BAR_TOP` 9, `SIDE_BAR_TILEABLE` 10, `OPTION_GAMESETTINGS` 1492. The GOG ids shift by name range: GOG ids 2–5 +0 (3 names), GOG ids 6–803 **+5** (37 names), GOG ids 825–1486 **+4** (147 names), GOG ids 1488–1604 **+6** (31 names). Examples, HE id: `STATUSBAR` 11, `LUPE` 12, `MAINTAB` 13, `VIEWBAUTAB` 21, `INFOUNTERGRUND_LEER` 37, `KARTEPLUS` 45, `KARTE_NORDUNG` 57, `NO_KLICK` 61, `INFOEXIT` 43, `ABRISSICON` 664, `PLANKEGROSS` 1023. An HE renderer must look textures up by ACCESS name, never by the GOG id.
+- **`statusbar.tex` / `statusbar.inc` are empty in HE** (0 textures, 0 names). HE's `statusbaraddon.inc` has the GOG `statusbaraddon.inc` ids (`STATUSBAR` 0, `STATUSBAR_BAUMAT` 37, `STATUSBAR_ROSHTOFFE` 41, `STATUSBAR_GELDSYMBOL` 53, `STATUSBAR_EINWOHNER` 54: GOG `statusbar.inc` +1 from `STATUSBAR_BAUMAT` on). HE `Data/statusbar.dat` still names `"toolgfx\statusbar.tex"`. Which file the HE game draws its bar from: OQ-911.
+- **Counts:** HE `help/*.htm` **621** (GOG 582); HE `ToolGfx` **1 209** `.tex`, **1 208** `.inc` (GOG 1 211 / 1 210). HE has four `Texte.dat` copies: the root one, `Languages/Texte.dat`, `Languages/Eng/` and `Languages/Ger/`; the UI notes cite `Languages/Eng` and `Ger`. The root copy is not the same text: its `TOOLTIP:OPTION_MAIN_ADDON` has 5 lines like GOG, `Languages/Eng` and `Ger` have 6 (`ui-statistics.md`). Likewise HE `Languages/Eng` `TOOLTIP:OPTION` and `OPTIONSUBS_TEXTE` have 6 lines each (GOG 5, §9.2). HE `Languages/Eng/Texte.dat` keeps **118** sections; the `TOOLTIP:CONTROLFELD` (8 lines), `TOOLTIP:STATUSBAR` (346), `TOOLTIP:STATUSBARICON` (6) and `TOOLTIP:BAUMENUTAB` (8) line counts are the same in both.
+- **`data/ui/` is GOG-id based.** `python -I tools/ui_layout.py validate --layout data/ui --game-dir <HE>` fails on the 15 `statusbar.tex` elements (empty in HE) and on construction cells whose type is missing from HE's `Anlagen.dat` (the older 909-entry file; HE's counterpart of GOG `Anlagen.dat` is `Anlagen.addon`, ADR 0005). It does not notice the `fenster` id shift, because the shifted ids still exist; it checks ids, not sizes.
+- **Code:** the HE game runs x86-64 modules (`he-ui-scale.md`); the RTTI class names of §0.7 are in HE's x64 `AnnoFrame.dll` as well. GOG addresses in this note never apply to HE modules.
+
 ## 1. Screen tree
 
 Reachable from a running single-player endless (Citizen) game. How each screen is reached names the key or tab and the screenshot under `cache/orig/ui-1/shots/` (git-ignored). Canonical set: pass 2 (`r2_*`, `hud_idle_running`), F8 half-speed, no pause. Pass 1 used key **P**; pause draws a parchment overlay that hides the map but not the HUD chrome, so pass 1 shots are not used for pixel tables.
@@ -1351,15 +1361,16 @@ box. The frame's vtable is `0x1008664c`.
 | Close | slot `+0xb8` = `0x1000c8c0` | Frees the box (`0x1003ad40`), clears `[frame+0x18b8]`, mode 0. |
 | The box's sprites | `0x1003af2c`.. (`MESSAGEBOX_BK`), `0x1003afd0`.. (`MESSAGEBOX_BUTTONS`) | |
 
-Strings (`Texte.dat` `MESSAGEBOX`, 0-based): 27 = "Pause!", 19 = "Continue game". What the button's own press handler
+Strings (`Texte.dat` `MESSAGEBOX`, 0-based, `f15_pause.png`): 24 = "Pause!", 16 = "Continue game" (UI-PAUSE-2a:
+24/16, not 27/19 — the earlier count was a miscount, OQ-684/OQ-908). What the button's own press handler
 does (inside the box object) and how P opens the box are OQ-908. **Rebuild (UI-PAUSE-1 A):** while paused, a press on
 `pause_button` resumes as P does, and every other press is swallowed (a modal box; assumption, OQ-908).
 **Rebuild (UI-PAUSE-1 B):** the label is not part of sprite 1513 (none of its pixels is white; the shot has 368 white
 pixels over the button). Both strings are drawn in `MainSmall.zei` (byte-identical to `MainMedium`/`HelpNormal`),
 glyph-exact on `f15_pause` with 0 differing pixels:
-- "Pause!" (MESSAGEBOX 27) at (497, 349), 49 x 25, centre x 521. That is the parchment's centre + 10; the box's own
+- "Pause!" (MESSAGEBOX 24) at (497, 349), 49 x 25, centre x 521. That is the parchment's centre + 10; the box's own
   text gadget was not read.
-- "Continue game" (19) at (350, 523), 117 x 25, centred on the button.
+- "Continue game" (16) at (350, 523), 117 x 25, centred on the button.
 
 `hud.txt` `pause_text` / `pause_label` (`text_section MESSAGEBOX`, `text_index`), drawn by `draw_centred_text` on
 the CPU and GPU-overlay paths.
@@ -1413,7 +1424,7 @@ and `BEWOHNTYPE` records).
 ### 11.1 The icon set: four figures, one per status code (D + P)
 
 `AnnoWelt` `0x10073010(code, on)` takes the figure id from the u16 table at **`0x100c92b0`**, indexed
-by the code (`movzx ecx, word [edi*2 + 0x100c92b0]`, `0x10073114`): `1555, 1570, 1572, 1571` (P: the 8
+by the code (`xor ecx, ecx` at `0x10073112`, then `mov cx, word [edi*2 + 0x100c92b0]`, `0x10073114`: a zero-extended word): `1555, 1570, 1572, 1571` (P: the 8
 bytes `13 06 22 06 24 06 23 06`). The figures in `FigurenHeader.dat` (P, `tools/figuren.py dump`):
 
 | Code | Figure | `BEWOHNTYPE` | Colour table (palette 1; palette 0 is `Stillegen01_01.PCX` in all four) | Picture (decoded, group 0) | Meaning | Help text (P, `help/*.htm`, English) |
@@ -1471,7 +1482,7 @@ Rules around it (D):
   unported, `docs/sim/state.md` Appendix C). Every direct caller passes code 1 or 2 and input index 0;
   code 3 only comes from the rewrite, and nothing sets bit 4.
 - **A repeat above 65 535 never falls due.** The due test masks the elapsed time to 16 bits
-  (`and ecx, 0xffff`, `0x10072f1a`) and returns while `repeat > elapsed` (`jg`, `0x10072f20`). So the
+  (`and ecx, 0xffff`, `0x10072f1a`) and returns while `repeat > elapsed` (`cmp eax, ecx; jg` at `0x10072f20`). So the
   small farm's icon 1 **never appears** (its status code is still set; `production.md` §4.5, ISS-150),
   and neither does the whaler's icon 1 (a new case of the same issue; the whaler is unported). Their
   icon 2 (45 000) works. The sim's `StatusTracker::report` keeps the u16 elapsed time and so

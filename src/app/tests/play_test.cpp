@@ -1129,6 +1129,141 @@ TEST_CASE("play: the sim thread matches run_turn") {
     CHECK(runner.state_hash() == direct.state_hash());
 }
 
+TEST_CASE("play: ROAD-GHOST-RCA-1 -- the window's road shape counts the road tiles and a held "
+          "commit") {
+    // The dirt family as the original numbers it (road_shape_apply_test): straight 2520 (0x4186),
+    // corner 2525, cross 2526, T 2527, end 2528 (0x1186); STRASSE 193.
+    anno::sim::TypeRegistry::Builder b;
+    for (const auto& [id, flags] : std::vector<std::pair<std::uint32_t, std::uint32_t>>{
+             {2520, 0x4186}, {2525, 0x1186}, {2526, 0x1186}, {2527, 0x1186}, {2528, 0x1186}}) {
+        anno::sim::BuildingType t;
+        t.id = anno::sim::TypeId{id};
+        t.prodtype = 193;
+        t.flags_word = flags;
+        t.width = 1;
+        t.height = 1;
+        t.cost_gold = 5;
+        t.head_raw.assign(56, 0);
+        t.head_raw[0x30] = 3;
+        b.add(t);
+    }
+    const auto types = b.build().value();
+    const auto road = [](std::int32_t x, std::int32_t y) {
+        return anno::sim::PlacementWire{anno::sim::TypeId{2520}, x, y, 0, 0, 0};
+    };
+    anno::app::RoadTilesView view;
+    view.shaping = true;
+    view.by_island.resize(1);
+    const std::vector<anno::sim::PlacementWire> path{road(6, 5)};
+
+    // A road just released and not yet in the copy (west of the drag) joins the drag: the drag's
+    // tile is an end cap open to the west (mask 8 -> 2508 + 20, rotation 2), and the held tile is
+    // re-laid as an end cap open to the east (mask 2 -> 2528, rotation 0), as the sim will shape
+    // it once the released command has run.
+    const std::vector<anno::sim::PlacementWire> held{road(5, 5)};
+    const auto joined = view.shape(*types, 0, path, held);
+    REQUIRE(joined.size() == 2);
+    CHECK(joined[0].type.v == 2528);
+    CHECK(joined[0].rotation == 2);
+    CHECK(joined[1].x == 5);
+    CHECK(joined[1].type.v == 2528);
+    CHECK(joined[1].rotation == 0);
+
+    // A placed road in the copy (east) and the held one (west): a straight E-W piece.
+    view.by_island[0].emplace(anno::sim::TileXY{7, 5}, anno::sim::RoadObject{2520, 0});
+    const auto between = view.shape(*types, 0, path, held);
+    REQUIRE_FALSE(between.empty());
+    CHECK(between[0].type.v == 2520);
+    CHECK(between[0].rotation == 0);
+
+    // Not shaping (road_rules off) or another island: the records as they are.
+    CHECK(view.shape(*types, 3, path, held) == path);
+    view.shaping = false;
+    CHECK(view.shape(*types, 0, path, held) == path);
+}
+
+TEST_CASE("play: ROAD-GHOST-FLICKER-1 -- a road probe is answered within a poll of the running "
+          "loop, not only while paused, and the sim's state is unaffected") {
+    ManualClock clock{std::chrono::milliseconds(0)};
+    anno::app::PlayRunner runner(empty_world(), 100, &clock);
+    runner.start();
+    const auto budget = std::chrono::seconds(2);
+    REQUIRE_MESSAGE(clock.wait_until_sleeping(budget), "never slept");
+    const auto before_hash = runner.state_hash();
+    REQUIRE_FALSE(runner.snapshot()->road_probe.has_value());
+
+    const anno::app::RoadPathProbe probe{
+        anno::sim::CityRef{}, {anno::sim::PlacementWire{anno::sim::TypeId{1}, 0, 0, 0, 0, 0}}};
+    runner.request_road_probe(probe);
+    // One poll (one sleep/release cycle), not a whole turn: the running loop answers it before
+    // the next sleep, the same function the pause path uses.
+    REQUIRE_MESSAGE(clock.release_and_wait(budget), "stalled");
+    const auto snap = runner.snapshot();
+    REQUIRE(snap->road_probe.has_value());
+    CHECK(snap->road_probe->probe == probe);
+    // Read-only: the sim's own state (and so every other sim test) is unaffected by answering a
+    // road probe from the running loop.
+    CHECK(runner.state_hash() == before_hash);
+    runner.stop();
+}
+
+TEST_CASE("play: ROAD-GHOST-FLICKER-1 -- answering a road probe every poll for N turns changes "
+          "nothing the sim computes") {
+    constexpr std::uint64_t kTurns = 5;
+    const anno::app::RoadPathProbe probe{
+        anno::sim::CityRef{}, {anno::sim::PlacementWire{anno::sim::TypeId{1}, 0, 0, 0, 0, 0}}};
+    const auto budget = std::chrono::seconds(2);
+
+    // Runner A: a changed road probe is requested before every poll, so the running loop's new
+    // answer_inspection_while_paused() call runs (and does real work) on every single pump.
+    ManualClock clock_a{std::chrono::milliseconds(0)};
+    anno::app::PlayRunner runner_a(empty_world(), 100, &clock_a);
+    const auto per_turn = static_cast<std::uint64_t>(runner_a.step_ms()) *
+                          static_cast<std::uint64_t>(anno::sim::Timing{}.mp_steps_per_turn);
+    runner_a.start();
+    REQUIRE_MESSAGE(clock_a.wait_until_sleeping(budget), "runner_a never slept");
+    bool answered = false;
+    int pumps = 0;
+    anno::app::RoadPathProbe changing = probe;
+    while (runner_a.snapshot()->game_ms < kTurns * per_turn) {
+        // A fresh placement each pump keeps the probe "changed" (RoadPathProbe equality includes
+        // the records), so the function's own early return never short-circuits this loop.
+        changing.records[0].x = static_cast<std::int32_t>(pumps);
+        runner_a.request_road_probe(changing);
+        REQUIRE_MESSAGE(clock_a.release_and_wait(budget), "runner_a stalled");
+        const auto snap = runner_a.snapshot();
+        if (!answered && snap->road_probe && snap->road_probe->probe == changing) {
+            answered = true;
+        }
+        REQUIRE_MESSAGE(++pumps < 5000, "runner_a stuck at " << snap->game_ms);
+    }
+    CHECK(answered);
+    REQUIRE(runner_a.snapshot()->game_ms == kTurns * per_turn);
+    const auto hash_a = runner_a.state_hash();
+    runner_a.stop();
+
+    // Runner B: an identically-constructed world, the same N turns, no probes at all.
+    ManualClock clock_b{std::chrono::milliseconds(0)};
+    anno::app::PlayRunner runner_b(empty_world(), 100, &clock_b);
+    runner_b.start();
+    REQUIRE_MESSAGE(clock_b.wait_until_sleeping(budget), "runner_b never slept");
+    pumps = 0;
+    while (runner_b.snapshot()->game_ms < kTurns * per_turn) {
+        REQUIRE_MESSAGE(clock_b.release_and_wait(budget), "runner_b stalled");
+        REQUIRE_MESSAGE(++pumps < 5000, "runner_b stuck at " << runner_b.snapshot()->game_ms);
+    }
+    REQUIRE(runner_b.snapshot()->game_ms == kTurns * per_turn);
+    const auto hash_b = runner_b.state_hash();
+    runner_b.stop();
+
+    // The turn counter actually advanced (0-based: kTurns turns means index kTurns - 1), and
+    // answering the probe every poll left the sim's own computed state identical to a run that
+    // never requested one.
+    CHECK(runner_a.snapshot()->turn == kTurns - 1);
+    CHECK(runner_b.snapshot()->turn == kTurns - 1);
+    CHECK(hash_a == hash_b);
+}
+
 TEST_CASE("play component: turn cost on the heavy endless scenario") {
     const auto dir = anno::test::game_dir();
     if (!dir) {

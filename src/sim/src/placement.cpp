@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <anno/sim/placement.hpp>
@@ -522,6 +523,44 @@ Reject stand_in_placement_rule(const Island& island, const BuildingType& type,
         }
     }
     return Reject::None;
+}
+
+std::vector<PlacementWire> shape_road_placements(const TypeRegistry& types,
+                                                 std::span<const PlacementWire> records,
+                                                 const RoadAt& existing) {
+    std::vector<PlacementWire> out(records.begin(), records.end());
+    const RoadShapeTable table{};
+    std::vector<std::size_t> at;
+    std::vector<TileXY> path;
+    std::vector<std::uint32_t> ids;
+    std::vector<std::uint8_t> rotations;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const BuildingType* t = out[i].type.v != 0 ? types.find(out[i].type) : nullptr;
+        if (t != nullptr && is_land_road(*t) && road_shaped_base(table, out[i].type.v)) {
+            at.push_back(i);
+            path.push_back({out[i].x, out[i].y});
+            ids.push_back(out[i].type.v);
+            rotations.push_back(out[i].rotation);
+        }
+    }
+    if (path.empty()) {
+        return out;
+    }
+    const std::vector<ShapedRoad> shaped = reshape_road_path(table, path, ids, rotations, existing);
+    for (std::size_t k = 0; k < at.size(); ++k) {
+        out[at[k]].type = TypeId{shaped[k].id};
+        out[at[k]].rotation = shaped[k].rotation;
+    }
+    const PlacementWire& first = records[at.front()];
+    for (std::size_t k = at.size(); k < shaped.size(); ++k) {
+        PlacementWire n = first;
+        n.type = TypeId{shaped[k].id};
+        n.x = shaped[k].tile.x;
+        n.y = shaped[k].tile.y;
+        n.rotation = shaped[k].rotation;
+        out.push_back(n);
+    }
+    return out;
 }
 
 } // namespace anno::sim

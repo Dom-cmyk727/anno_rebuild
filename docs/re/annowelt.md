@@ -279,8 +279,18 @@ u8):
 **The table at `0x100c9d90`** (mask N=1, E=2, S=4, W=8 -> id, rotation): 0 -> 2500, 3; 1 -> 2508, 1; 2 -> 2508, 0;
 3 -> 2505, 1; 4 -> 2508, 3; 5 -> 2500, 3; 6 -> 2505, 0; 7 -> 2507, 1; 8 -> 2508, 2; 9 -> 2505, 2; 10 -> 2500, 0;
 11 -> 2507, 2; 12 -> 2505, 3; 13 -> 2507, 3; 14 -> 2507, 0; 15 -> 2506, 3. It equals the table read from the shipped
-scenarios (`BUILDINGSOBJECTS.md` part B 10.1 item 8) piece for piece and fixes the rotations the files left open (a lone
-tile and the N-S straight 3, the cross 3). **A road end (one neighbour) is an end cap (2508/2528)**: nothing in the
+scenarios (`BUILDINGSOBJECTS.md` part B 10.1 item 8) piece for piece and fixes the rotations the files left open (the
+N-S straight 3, the cross 3). **Mask 0 (a lone tile) keeps its own rotation** (ROAD-GHOST-RCA-1, 2026-11-29, D): the
+rotation is first set to the record's own byte (`0x1007f212 mov al,[edi+6]`, stored at `0x1007f22c`), and the table's
+rotation replaces it only for a non-zero mask (`0x1007f230 mov al,bl; test al,al; jbe 0x1007f241` skips the load at
+`0x1007f236`). The table's mask-0 entry (2500, 3) is used for its id only. A lone tile from the road cursor therefore
+keeps the cursor's rotation (`AnnoFrame 0x1004b4c9` writes `[B+0x46]` into each record); the earlier reading "a lone
+tile 3" was wrong. The corpus is **not** evidence for this rule: with it, the oracle takes the shipped rotation of an
+isolated tile as the expected one, so every mask-0 tile agrees by construction (38,635 -> 38,660 agreeing tiles is that
+tautology, the 25 isolated straights shipped at rotation 0); the evidence is the disassembly alone. The 2,279 tiles that
+disagree under either rule stay unexplained (OQ-764). Open with this rule (L, `cache/re-road-cursor/notes.md`): a lone
+tile whose four corner heights differ is refused by the original (no ghost), not implemented; and whether a placed tile
+that loses its last road neighbour (demolition) is re-shaped at all (the rebuild re-shapes only on placement). **A road end (one neighbour) is an end cap (2508/2528)**: nothing in the
 classifier keeps it straight. The dirt family adds the remembered 20 back.
 
 **Against the shipped scenarios** (`tools/road_shape.py corpus`, 50 `.sze`, 40,939 shaped tiles): 38,635 agree (94.4 %).

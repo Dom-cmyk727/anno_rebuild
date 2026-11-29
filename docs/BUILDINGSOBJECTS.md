@@ -461,7 +461,7 @@ Proposed new questions:
 
 | Item | Result | Tag |
 |---|---|---|
-| Placement fields of `Anlagen.dat` (PRODTYPE, footprint, flag word, action radius, cost, HIGHMAP) | HE `Anlagen.addon` equals GOG `Anlagen.dat` for all 921 types. HE `Anlagen.dat` (909 types) differs in 7 (ruins at 510-513, 566/567, 2229). HE `Anlagen.classic`: 56 differ, for example field gold cost 0 instead of 5 | P (`cache/bref/anlcmp.py`) |
+| Placement fields of `Anlagen.dat` (PRODTYPE, footprint, flag word, action radius, cost, HIGHMAP) | HE `Anlagen.addon` equals GOG `Anlagen.dat` for all 921 types. HE `Anlagen.dat` (909 types) differs in 7 (ruins at 510-513, 566/567, 2229: 5 differing types in both files plus 510/512 only in HE; 14 GOG types are missing from it). HE `Anlagen.classic`: 56 differ (54 types in both plus 510/512 only in HE; 29 GOG types missing), for example field gold cost 0 instead of 5 (30 types) | P (`cache/bref/anlcmp.py`) |
 | Cursor classes | the same 24 `tCursor*` names in HE `AnnoFrame.dll` and `AnnoFrameAddOn.dll` | P |
 | Code | HE modules are x64: no byte compare. The rules above are GOG; the HE recording's blinking ghost agrees with the GOG mechanism (section 5) | L |
 
@@ -501,7 +501,9 @@ scripted rebuild session, **H** = HE pixels from the owner's recording.
    `BRUECKE`, `RAMPE`) and whose id is in 2500-2515 (cobblestone family) refuses a record whose id is in 2520-2535
    (dirt family) (`0x1004b11b`-`0x1004b141`).
 5. **Cost (D `0x1004b1ac`-`0x1004b278`).** The checked records go through the island reshaper (item 7) in a dry mode that
-   writes nothing and returns the full list of records it would write (the path plus rewritten neighbours). For each
+   writes nothing and returns the reshaped **path** records only: `cnt` output slots aligned to the input tiles by x,y
+   (`0x1007df2e`-`0x1007df8d`), the count of leading filled slots returned (`0x1007dfb5`-`0x1007dfc3`), not the rewritten
+   neighbours (ROAD-GHOST-RCA-1, D; this corrects "the path plus rewritten neighbours"). For each
    returned record: if the object now at that tile and the returned id are **both** in the cobblestone family
    (2500-2515) or **both** in the dirt family (2520-2535), the tile is **free** (re-laying a road, or a neighbour
    re-shaped); otherwise the running sum is tested against the city stock and the player's gold (`0x10043d80`, add
@@ -530,13 +532,13 @@ scripted rebuild session, **H** = HE pixels from the owner's recording.
    `+0x68` (`0x1007e154`). Only the structure was read; the table in item 8 is from files.
 8. **The shape table (P, from the shipped scenarios; D for the family arithmetic; since ROADS-2a also D: the original's
    own table at `AnnoWelt 0x100c9d90`, `docs/re/annowelt.md` "The road reshaper's classifier", equal piece for piece, with the
-   rotations: lone tile and N-S straight 3, cross 3; a road end is an end cap; only road ids connect).** Dirt id = cobblestone id + 20
+   rotations: N-S straight 3, cross 3; a lone tile keeps its own (the cursor's) rotation, `0x1007f230` (ROAD-GHOST-RCA-1); a road end is an end cap; only road ids connect).** Dirt id = cobblestone id + 20
    (`0x1007efcf`, `0x1007f0f3`). Over 28,233 dirt and 13,967 cobblestone tiles of 50 shipped `.sze` files
    (`cache/bref2/auto.py`; neighbour mask N=1, E=2, S=4, W=8):
 
    | Piece | Cobblestone / dirt ids | Class | Rotation 0 / 1 / 2 / 3 : neighbour mask |
    |---|---|---|---|
-   | straight (4 or 5 cosmetic variants) | 2500-2503 / 2520-2524 | `0x4186` | 10 (E+W) / 5 (N+S) / 10 / 5; a lone tile too |
+   | straight (4 or 5 cosmetic variants) | 2500-2503 / 2520-2524 | `0x4186` | 10 (E+W) / 5 (N+S) / 10 / 5; a lone tile (mask 0) keeps the cursor's rotation |
    | corner | 2505 / 2525 | `0x1186` | 6 (E+S) / 3 (N+E) / 9 (N+W) / 12 (S+W) |
    | cross | 2506 / 2526 | `0x1186` | 15 |
    | T | 2507 / 2527 | `0x1186` | 14 (no N) / 7 (no W) / 11 (no S) / 13 (no E) |
@@ -553,11 +555,33 @@ scripted rebuild session, **H** = HE pixels from the owner's recording.
    outline** (only the Default cursor draws it, PB section 4.1) and **no fertility bar**. When the preview has no valid
    record and no path (`[B-0x18] == 0` and `[B-0x14] == 0`) the draw `0x1004b7f0` draws the yellow empty rectangle
    `0x10041050` (`0xffff00`) on the hovered tile.
+   **Per move, in one call (ROAD-GHOST-RCA-1, D; `cache/re-road-cursor/notes.md`):** the cursor's input `0x1004b290` never
+   compares with the previous tile; every move event (sent by the frame update `0x100052a0` only when the pointer or
+   camera moved or the cursor's dirty byte `[B+0x47]` is set) builds the records (rotation byte = cursor `[B+0x46]`,
+   `0x1004b4c9`), clears the old ghost (`0x10043f30` -> island `+0x68(6)` = `AnnoWelt 0x1008f170`) and writes the new
+   one (`0x1004b6e0` -> reshaper island `+0x80`, which writes every output record, reshaped path plus changed
+   neighbours, into the chunk ghost layer through island `+0x78` = `0x1008ec90`): **no frame can show no ghost or a
+   stale one**. The ghost is written as `0..k` (k = the affordable valid prefix) normally and `k..n` (n = the whole path,
+   refused tiles included) with `0x20000000` (blinking) (`0x1004b7a4`, `0x1004b7d9`; D for the arithmetic, L for the
+   look). The draw `0x1004b7f0` itself draws only the yellow rectangle `0x10041050` around the hovered tile, and its
+   condition fields `[B+0x21c]`/`[B+0x220]` are never written non-zero by AnnoFrame code, so by the code it is drawn
+   always (L until a GOG capture over valid ground confirms; it conflicts with the wording above).
+   **Rebuild (ROAD-GHOST-RCA-1, 2026-11-29, replaces ROAD-GHOST-FLICKER-1's hold):** the road ghost is a window overlay.
+   The window now shapes it itself in the frame it draws it (`RoadTilesView::shape`: the sim's own
+   `sim::shape_road_placements` on a copy of the island's road tiles the runner publishes when a turn changes them), so
+   the drawn pieces always belong to the drawn path; only the verdict (valid/affordable prefix, refusal) comes from the
+   sim's probe, answered within one 10 ms poll, and the window polls quickly while it is pending. Until it arrives a
+   wholly valid ghost stays wholly drawn on the new path (ADAPTATION: at a validity edge one tile may show valid for
+   that poll). A released road stays drawn as its ghost until the picture shows the placed road; no live ghost is drawn
+   after a release until the next pointer motion, as in the original. The earlier flicker (rows 2/3 of
+   `road_sea_dock-report.md`, and the empty frames of `roads_docks01.mp4`: 488 of 891 tile crossings, 4-12 empty frames
+   after a release) came from drawing the raw path, or nothing, until the sim's shaped answer arrived.
 10. **Commit (D `0x1004b5c7`-`0x1004b69e`).** Release: the ids are re-picked from the stored random bytes, the check runs
     with `0x9000000` (`0x8000000` cost, `0x1000000` apply path), and the valid prefix (n+1 records) goes to the sink
     `[B+0x58]` slot `+0x54(9, records, n, city, 0)`: commit **kind 9**, which stops at the first record the apply
-    refuses (OQ-043). The type stays armed; the start tile and the active flag are cleared; new random bytes are
-    drawn. Event 4 (right button) clears the armed type and runs the cursor Reset (slot `+0x5c`): nothing armed.
+    refuses (OQ-043). The type stays armed; the start tile and the active flag are cleared; only random byte 0 is
+    re-rolled and the count kept (`0x1004af50(1, 0, 1)` at `0x1004b67f`, ROAD-GHOST-RCA-1, D). The ghost is cleared and
+    **none is written until the next move event**; whether the kind-9 sink applies before the next frame is U. Event 4 (right button) clears the armed type and runs the cursor Reset (slot `+0x5c`): nothing armed.
 
 **Where the darkening comes from (U).** HE darkens everything outside the Kontor/market range while a road is armed. No
 instruction in `tCursorAnlageStrasse` (input `0x1004b290`, draw `0x1004b7f0`) does it; it is another layer (OQ-767).

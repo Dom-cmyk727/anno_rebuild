@@ -3483,11 +3483,12 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
 - **How to resolve:** read the frame's `+0x58` handler for 0x10; the options packet's HE recording (`ui-options-mainmenu-1.md`, R2 door steps).
 
 ## OQ-684: The pause box texts and which screens pause (UI-PANELS-PREP, 2026-11-16; OPEN)
-- **Status:** open
+- **Status:** open (the texts sub-question is now ANSWERED, UI-PAUSE-2a, 2026-11-29: see below)
 - **Area:** UI / original code
 - **Spec:** [`docs/re/ui-options-mainmenu.md`](re/ui-options-mainmenu.md) (section numbers in this entry are that spec's); draft packet `docs/orchestration/tasks/ui-options-mainmenu-1.md`.
-- **Question:** Which texts does the pause box use (`MESSAGEBOX` 24 / 16 assumed); does the gear tab or any options page pause the game; does P work while a menu page is open?
-- **What we know:** The box is `MESSAGEBOX_BK` at (222, 191) with one `MESSAGEBOX_BUTTONS` button at (286, 500) (`ui.md` 9.4, `f15_pause`); texts 24 "Pause!" and 16 "Continue game" exist (P); the statistics screen appears to pause, inferred from `ui_5` only (OQ-670).
+- **Question:** Which texts does the pause box use — **confirmed by UI-PAUSE-2a (2026-11-29): `MESSAGEBOX` 24 / 16**,
+  not an assumption; does the gear tab or any options page pause the game; does P work while a menu page is open?
+- **What we know:** The box is `MESSAGEBOX_BK` at (222, 191) with one `MESSAGEBOX_BUTTONS` button at (286, 500) (`ui.md` 9.4, `f15_pause`); texts 24 "Pause!" and 16 "Continue game" exist (P, confirmed against the owner's game folder's `Texte.dat` and glyph-matched against `f15_pause.png`, UI-PAUSE-2a); `data/ui/hud.txt`'s `pause_text`/`pause_label` previously pointed at the wrong indices 27/19 (a miscount, not a different rule), fixed by UI-PAUSE-2a; the statistics screen appears to pause, inferred from `ui_5` only (OQ-670).
 - **How to resolve:** read the pause box builder; the options packet's HE recording (`ui-options-mainmenu-1.md`, R2 pause step).
 
 ## OQ-685: Choose game: folders, headings and icons (UI-PANELS-PREP, 2026-11-16; OPEN)
@@ -4015,6 +4016,19 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
   puts it into the frame's `overlay` sprite list with the building ghost (`src/app/src/viewer.cpp` 4476-4482;
   `blend_preview` on the CPU path, 4898-4905). So this OQ may apply to road ghosts too. ROAD-GHOST-FLICKER-1 step 5
   decides it: a sea patch that stays after the unshaped frames are gone is this gap.
+- **13(a)'s own outcome (ROAD-GHOST-FLICKER-1, 2026-11-29; that fix was rejected by the owner and replaced by
+  ROAD-GHOST-RCA-1, which shapes the ghost in the window, BUILDINGSOBJECTS 10.1 item 9, so the "lag, now fixed" reading
+  below refers to the rejected build):** with the hold-last-shaped fix and the running-loop answer in, a shore-to-sea
+  road drag on `lan5`'s own territory boundary (1060,442)->(1042,442) shows no
+  sand-coloured patch in either Enhanced or Original water (pixel check, `tools/test/road_ghost_flicker_pixel_check.py`:
+  mean-RGB distance to the sand reference ~75, well above the 30-"patch" cutoff, in both styles) -- consistent
+  with 13(a) being the probe-answer lag, now fixed, so this OQ's deferral stands unchanged (road ghosts were
+  never the issue; this pass is still the building-ghost overlay only). **Caveat, named not smoothed over:** this
+  drag's own ghost state at and past (1048,442) is itself `refused` (the sim refuses a plain dirt road there,
+  matching gap-5/OQ-909's already-documented pier-gate, not a new finding), not the **valid** ghost finding
+  13(a)'s own wording describes; a cleaner reproduction would need a tile confirmed `valid` on sea (a drag near an
+  existing dock/Kontor, not attempted here given the packet's time budget), so this result supports but does not
+  conclusively prove the fix for the exact valid-ghost case the owner saw.
 
 ## OQ-776: Picture ids above kPictureAnlageIds (4095) - deferred to RENDER-DIRECT-3 (PICTURE-IDS-1, 2026-11-27; DEFERRED)
 - **Question:** Can the picture draw an Anlagen/sim type id above 4095 (the 12-bit field a PROD2 item's id occupies, `formats::insel::PlacedObject::parse`'s own mask, the original file layout) without widening a PROD2-shaped object source?
@@ -4098,8 +4112,10 @@ avoid a collision once all three stack.
     shows no box and calls no SetSpeed (D). Either case `0x10007441` is not P, or P's pause runs elsewhere.
     UI-KEYS-1's behaviour (P pauses, the box shows) still matches the GOG shot `f15_pause` (P).
   - The generic message box is read (`docs/re/ui.md` §9.4): shown by `0x1000c6a0` (mode 6), closed by `0x1000c8c0`.
-  - The box's strings (UI-PAUSE-1 B, P): `Texte.dat` MESSAGEBOX 27 "Pause!" and 19 "Continue game", glyph-exact on
-    `f15_pause`. Which code builds the pause box's descriptor was not found: no code or data stores 27 next to 19.
+  - The box's strings (UI-PAUSE-1 B, P; **corrected UI-PAUSE-2a, 2026-11-29: `MESSAGEBOX` 24 "Pause!" and 16
+    "Continue game", not 27/19 — UI-PAUSE-1 B miscounted the section**), glyph-exact on `f15_pause`. Which code
+    builds the pause box's descriptor was not found: no code or data stores 27 next to 19, the pair UI-PAUSE-1 B
+    searched for by mistake; that search was not repeated for 24 next to 16 (open, UI-PAUSE-2a).
     The button's own press handler, inside the box object, was not found within the step's 1-hour limit.
   - **Rebuild (assumption, L):** the button resumes on the press, as P does, and every other press while paused is
     swallowed (`viewer.cpp`, UI-PAUSE-1 A).
@@ -4153,4 +4169,13 @@ avoid a collision once all three stack.
   (`docs/BUILDINGSOBJECTS.md` 10.1 item 9) and the picture diffs road objects and cleared tick-0 scenery markers
   (PICTURE-OBJECTS-1, 10.1 row ROADS-0), so a probe write on the rock's tile may drop it from the picture; (2) whether
   the hidden object really is a bit-`0x10` rock (`FELSEN`) or bit-`0x20` scenery, read from the tile's object id.
+
+## OQ-911: Which file does the History Edition draw its status bar from? (DOC-EVIDENCE-1, 2026-11-29; OPEN)
+- **Question:** GOG draws the 1024 × 768 bar from `ToolGfx/statusbar.tex` id 0 (`Data/statusbar.dat` `STATUSBAR`,
+  `docs/re/ui.md` §2.3). In HE, `ToolGfx/statusbar.tex` and `statusbar.inc` are empty (0 textures, 0 ACCESS names),
+  while HE `Data/statusbar.dat` still names `"toolgfx\statusbar.tex"`. Does HE load `statusbaraddon.tex` (its ids are
+  GOG `statusbar.inc` +1 from `STATUSBAR_BAUMAT` on) or the new `fenster.inc` `BOTTOM_BAR_*` textures instead?
+- **What we know (P):** the file facts above, checked by `tools/doc_evidence_check.py` (`ui.md` §0.10).
+- **How to resolve:** find the string `statusbar` / `statusbaraddon` / `BOTTOM_BAR` references in HE's x64
+  `AnnoFrame.dll` or `View.dll` and the loader that opens them, or compare an HE capture of the bar with each file.
 

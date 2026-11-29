@@ -73,10 +73,14 @@ using RoadAt = std::function<std::optional<RoadObject>(TileXY)>;
 /// The records a road path places: each path tile shaped from the path and the existing roads
 /// (`existing`), in path order, then every existing shaped road beside the path whose piece or
 /// rotation changes, in first-touch order (OQ-900). A straight path tile keeps its id from `ids`
-/// (the cosmetic variant), a straight neighbour that stays straight keeps its own (OQ-901).
+/// (the cosmetic variant), a straight neighbour that stays straight keeps its own (OQ-901). A tile
+/// with no road neighbour (mask 0) keeps its own rotation (`rotations`, the record's byte: the
+/// cursor's rotation for a path tile): the classifier takes the table's rotation only for a
+/// non-zero mask (D: AnnoWelt 0x1007f228-0x1007f23d, `test al,al; jbe`; ROAD-GHOST-RCA-1).
 [[nodiscard]] std::vector<ShapedRoad> reshape_road_path(const RoadShapeTable& t,
                                                         const std::vector<TileXY>& path,
                                                         const std::vector<std::uint32_t>& ids,
+                                                        const std::vector<std::uint8_t>& rotations,
                                                         const RoadAt& existing);
 
 } // namespace anno::sim

@@ -538,6 +538,24 @@ if(ANNO_BUILD_TESTS)
                 $<TARGET_FILE:anno1503>)
       set_tests_properties(viewer_wiring_ui_roads_shape_pixel_check PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 300 PROCESSORS 4)
+      # ROAD-GHOST-FLICKER-1: no frame ever draws unshaped road records (tool.road.unshaped_frames
+      # == 0), the shaped ghost is positively confirmed drawn (tool.road.drawn_shaped), and a
+      # shore-to-sea drag exercises the new lmove-sea verb (tool.road.probe_lost, step 3's own
+      # unresolved second cause, is not asserted here).
+      add_test(NAME viewer_wiring_road_ghost_flicker
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/test/viewer_wiring.py
+                $<TARGET_FILE:anno1503> road_ghost_flicker
+                --app-arg --play --app-arg ${PROJECT_SOURCE_DIR}/data/maps/lan5.txt
+                --app-arg --construction-menu --app-arg on
+                --app-arg --layout --app-arg ${PROJECT_SOURCE_DIR}/data/ui
+                --app-arg --water --app-arg enhanced)
+      set_tests_properties(viewer_wiring_road_ghost_flicker PROPERTIES
+        SKIP_RETURN_CODE 77 TIMEOUT 600 PROCESSORS 4)
+      add_test(NAME viewer_wiring_road_ghost_flicker_pixel_check
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/test/road_ghost_flicker_pixel_check.py
+                $<TARGET_FILE:anno1503>)
+      set_tests_properties(viewer_wiring_road_ghost_flicker_pixel_check PROPERTIES
+        SKIP_RETURN_CODE 77 TIMEOUT 300 PROCESSORS 4)
       # UI-GHOST-2: ghost hides overlappable flag-0x20 objects under footprint without mutating Scene,
       # restores on move/cancel/phase-1, draws only yellow refusal box when default-off, and draws
       # blocking footprint outline only under --occupied-outline on (ADAPTATION, default off).

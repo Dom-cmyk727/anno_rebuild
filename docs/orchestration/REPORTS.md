@@ -18649,3 +18649,209 @@ egm-lite checklist: `E:\anno1503-worktrees\anno1503-UI-PAUSE-1\cache\egm_lite_ch
   EGM §1/§2A not applicable (no build/design decision, a review-and-file-only task).
 - **CI:** not run (docs-only addition, no `src/`/`.github/`/`tools/` touched); orchestrator can run the standard
   docs-only gate on this branch before merging.
+
+## UI-PAUSE-2a — the pause box shows "Pause!" and "Continue game" — 2026-11-29 — status: READY FOR REVIEW
+- **BLUF:** `data/ui/hud.txt`'s `pause_text`/`pause_label` pointed at `Texte.dat` `MESSAGEBOX` indices 27/19
+  ("Player bankrupt!"/"Back") instead of 24/16 ("Pause!"/"Continue game") — UI-PAUSE-1's own miscount. Fixed the
+  two indices, corrected the four records that repeated 27/19, made `ui_dynamic_draw_check.py` catch a wrong
+  string instead of passing for any index, and confirmed 0 differing pixels against GOG's `f15_pause.png`.
+- Branch: `task/UI-PAUSE-2a` off `origin/main` `f3d3bd3d`; worktree:
+  `E:\anno1503-worktrees\anno1503-UI-PAUSE-2a`.
+- **Step 1 (stop-gate):** `python -I tools/text.py texte --full` on the game folder's `Texte.dat`, `MESSAGEBOX`
+  section (56 lines from line 2171): line 16 = `"Continue game"`, line 19 = `"Back"`, line 24 = `"Pause!"`,
+  line 27 = `"Player bankrupt!"` — matches the packet exactly; no stop needed.
+- **Fix:** `data/ui/hud.txt` lines 97-98, `text_index 27`→`24` and `19`→`16`; no lookup code changed. Corrected
+  the four records that stated 27/19: the `hud.txt` comment (93-96), `fixed_text_of`'s comment
+  (`src/app/src/ui_mock.cpp` 637-638), `docs/re/ui.md` §9.4 (1354, 1360-1362, keeping the already-measured
+  positions/widths), and OQ-908 (`docs/open-questions.md`, noting its "no code stores 27 next to 19" line
+  searched for the wrong pair and that search wasn't repeated for 24/16). Marked OQ-684's "24/16 assumed" as
+  confirmed. `REPORTS.md` history (e.g. the line-18410 area) left untouched.
+- **The test fix:** `tools/test/ui_dynamic_draw_check.py` — before the pause row's capture check, a language
+  check (skips the string check, no failure, if the game folder's `MESSAGEBOX` line 16 isn't `"Continue game"`)
+  and a string check (reads each element's `text_index` from the parsed `hud.txt`, as `with_text` does, and fails
+  unless `texte_line` returns `"Pause!"`/`"Continue game"`). **Negative control:** set `hud.txt` back to 27/19 and
+  re-ran — failed exactly as expected (`pause_text text_index 27 is b'Player bankrupt!', expected b'Pause!'`;
+  `pause_label text_index 19 is b'Back', expected b'Continue game'`), then restored to 24/16 and re-ran green.
+  Confirms the check was previously unable to catch this class of bug (it built its "expected" image from the
+  same index the build used, so any index passed) and now can.
+- **Glyph compare (step 5, not a CI test — `f15_pause.png` isn't in git):** one-off script,
+  `cache/ui-pause-2a/glyph_compare.py` (uncommitted), captured our frame the same way
+  `ui_dynamic_draw_check.py` does (`--renderer cpu`, `SDL_VIDEODRIVER=dummy`, the same dev-script) and compared
+  against `E:\anno1503-worktrees\anno1503-UI-1\cache\orig\ui-1\shots\f15_pause.png`: **0 differing pixels** over
+  the alpha-255 glyph mask in both rectangles, 0 partial-alpha pixels, white-glyph-pixel counts match exactly on
+  both sides (`pause_text` 163/163, `pause_label` 368/368 — the 368 figure matches `docs/re/ui.md` 9.4's own
+  earlier count).
+- Screenshot: `C:\Users\altin\Pictures\anno-review\UI-PAUSE-2a\hud_paused_1024x768.png` (1024 x 768).
+- Gates:
+  - msvc build (`anno1503` target): green.
+  - CTest `ui_dynamic_draw_check` and `viewer_wiring_ui_pause_gpu`: both passed (`ANNO1503_GAME_DIR` set to the
+    owner's game folder).
+  - `tools/check_unix_warnings.sh` in WSL Ubuntu: passed, exit 0.
+  - Hosted CI: pending this push.
+- No check, oracle or spec was edited to force a pass; `ui_dynamic_draw_check.py` was made stricter, not looser,
+  and the negative control proves it (owner rule 2026-11-28).
+- Numstat (`git diff --numstat f3d3bd3d HEAD`): `data/ui/hud.txt` +3-3; `docs/open-questions.md` +8-5;
+  `docs/re/ui.md` +4-3; `src/app/src/ui_mock.cpp` +2-2; `tools/test/ui_dynamic_draw_check.py` +16-0;
+  `docs/orchestration/REPORTS.md` +<this entry>-0. No deletions anywhere; nothing crosses the deletion-guard
+  threshold.
+- Decisions and reasoning: left `data/ui/hud.txt`'s comment attribution as "UI-PAUSE-1/UI-PAUSE-2a" (both tags)
+  rather than rewriting UI-PAUSE-1's own history, matching the packet's "REPORTS.md history is not rewritten"
+  instruction extended to other historical comments. Did not redo OQ-908's "which code builds the descriptor"
+  research for 24/16, per the packet's explicit scope limit.
+- For the orchestrator/owner to check: the owner's in-viewer check of the pause box before landing (packet
+  Acceptance); whether OQ-908's unresolved "no code stores 24 next to 16" search is worth a future packet.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per the executor rule). EGM: §1 critique and §2A
+  checklist at `cache/egm/ui-pause-2a-checklist.md` (uncommitted, this worktree), baseline `f3d3bd3d`.
+- **CI:** `46205363308` on `b6364f9a` — failed (`cpp-format` only: `src/app/src/ui_mock.cpp:637-638`'s new
+  comment went past clang-format's column limit). **Fix round 1 of 2:** `clang-format -i` on that file only
+  (no other change), pushed as `e001846a`. `46208054128` on `e001846a` — green.
+
+## ROAD-GHOST-FLICKER-1 — the road ghost never shows unshaped pieces, and never misrenders as a wrong-colored patch on open sea — 2026-11-29 — status: READY FOR REVIEW
+- **BLUF:** the road ghost's "unshaped" fallback (drawing the raw, un-reshaped path) is gone — the held sim
+  answer is now kept across frames and redrawn while a fresh one is pending, dropped only when the hover tile or
+  path actually changes — closing rows 2/3's flicker (`tool.road.unshaped_frames == 0`, reproducibly nonzero
+  before the fix). The running loop now answers a changed probe within one 10 ms poll, not just once per 100 ms
+  turn or only while paused, proven determinism-neutral by a new `play_test.cpp` case using
+  `PlayRunner::state_hash()`. Row 3's own second, still-unexplained cause (a flicker at a *constant* hover tile)
+  was reproduced (`probe_lost == 1` in testing) but not traced to a cause within the packet's time budget —
+  stopped and reported, per the packet's own allowance, not fixed. Finding 13(a)'s sea-patch pixel check shows no
+  patch in either water style, consistent with the lag being its cause, with one named caveat (below) on how
+  cleanly the test reproduces the original "valid ghost" scenario.
+- Branch: `task/ROAD-GHOST-FLICKER-1` off `origin/main` `a19bde88`; worktree:
+  `E:\anno1503-worktrees\anno1503-ROAD-GHOST-FLICKER-1`. Packet: `docs/orchestration/tasks/road-ghost-flicker-1.md`
+  on `orch/board-next` `ded9fc00` (my own `/egm:egm-review`'d draft, plus the orchestrator's `state_hash()`
+  correction for step 6).
+- **Step 1 (measure):** added `prev_hover_`/`prev_road_probe_matched_` (ghost_refresh's own previous-call state,
+  which didn't exist before) and two cumulative facts: `tool.road.unshaped_frames` (viewer.cpp, incremented only
+  when the frame's own drawn records are literally `road_ghost_path_` — a regression guard via reference identity,
+  not a loose flag) and `tool.road.probe_lost` (the hover held steady but a match flips to no-match). No
+  `docs/ui.md` exists (confirmed: `ls` fails) to index these in, per the packet's own correction; named as a
+  comment beside the existing `tool.road.*` block instead, with a facts-index doc left as a separate follow-up.
+- **Step 2 (script):** new `tools/test/viewer_wiring/road_ghost_flicker.script` (registered as
+  `viewer_wiring_road_ghost_flicker`, `src/app/CMakeLists.txt`), reusing `ui_roads_shape.script`'s own proven
+  rotation/L-drag coordinates; the sea segment ((1060,442)→(1042,442)) was probed fresh for this packet (see
+  Decisions below). New `lmove-sea` DSL verb (`src/app/src/dev_script.cpp`), mirroring `lmove-land`, since
+  `ldrag_px`/`ldown_px` are structurally a single press-motion-release between two fixed points and cannot do an
+  incremental per-tile walk. **Baseline, pre-fix** (run against steps 1-2 alone, before step 4 landed, three
+  repeated runs): `unshaped_frames` 43, 46, (a later run not separately recorded) — all > 0, confirming rows 2/3
+  reproduce; `probe_lost` 1 in testing, confirming row 3's second cause also reproduces.
+- **Step 3 (second cause):** `probe_lost == 1` was reproduced in testing. Investigated `PlayRunner::note_behind()`
+  (`play.cpp:1399`, a previously-named candidate from the egm-review's own Stage 9 pass) — it clones the *current*
+  snapshot via the default copy constructor, which carries `road_probe` along with it rather than clearing it, so
+  it does not look like the direct cause on inspection. The exact trigger was not pinned down within the packet's
+  time budget. **Stopped and reported, not fixed**, per the packet's own explicit allowance ("otherwise stop and
+  report"); no diagnostic logging was added to ship (the packet says to remove it after use, and it was never
+  needed to establish the fact above).
+- **Step 4 (the fix):** `PlayRunner::loop()`'s running-loop wait (`play.cpp`) now calls
+  `answer_inspection_while_paused()` before `sleep_until` — the function's own early-return (nothing changed)
+  makes most polls a no-op; it already answers inspection/build probes too, not just road, a pre-existing
+  side-effect now also reached unpaused, noted rather than hidden. `viewer.cpp`: added `road_ghost_shaped_path_`
+  (the path a held `road_ghost_shaped_` was validated against — `road_ghost_path_` itself is overwritten every
+  call before any such comparison could run, so nothing existed to compare against before this); removed the
+  unconditional `road_ghost_shaped_.clear()` that defeated a mismatch-hold; `road_ghost_previews` now compares
+  the freshly rebuilt path against the held one by equality (not the old size comparison) and draws nothing
+  (never the raw path) when they differ; added `tool.road.drawn_shaped` (positively confirms the shaped ghost was
+  drawn, since `tool.road.drawn`/`tool.road.shaped` can't distinguish this post-fix). The post-fix
+  `unshaped_frames == 0` holds by construction: `recs` is never `&road_ghost_path_` after this change, so the
+  counter's increment condition (reference identity) can no longer fire — the pre-fix 43/46 (step 2) is the
+  measured evidence that the condition did fire before.
+- **Step 5 (13(a), the sea patch):** new `tools/test/road_ghost_flicker_pixel_check.py` (not under
+  `viewer_wiring/`, matching the real existing convention — `roads_shape_pixel_check.py` lives at `tools/test/`,
+  not the packet's literally-stated path; a cheap, intentional deviation, noted here). Runs the script twice
+  (`--water enhanced|original`), averages RGB over the ghost's screen rect in each of the three sea-drag
+  screenshots, and compares against a reference sand sample averaged from a hand-picked sub-rectangle of the
+  owner's own evidence crop (`E:\1503_test_videos\...\sea_road_ghost_f35580-35582_x2.png` — a 3-frame contact
+  sheet; averaging the *whole* file the first time gave a false "patch" result, since most of it is open water —
+  fixed by cropping to just the sandy diamond before computing the reference). **Result: no patch in any frame,
+  either water style** (mean RGB distance to the sand reference ~75, vs. the 30 "patch" cutoff) — consistent with
+  13(a) being the lag, now fixed. Per the owner rule, this check skips (77) rather than fails when the evidence
+  crop is absent (hosted CI, a fresh checkout), since it is outside git.
+  **Caveat, named not smoothed over:** the sea-drag tiles in this test (on `lan5`'s own default start view) are
+  themselves `refused` (not `valid`) for a plain dirt road at and past (1048,442) — a continuous drag from
+  (1060,442) is refused there even though a lone single-tile hover at the same coordinate earlier tested `valid`;
+  this is most likely gap-5/OQ-909's already-documented pier-gate (a road onto certain sea tiles needs a pier,
+  which a plain dirt-road path can't satisfy), not a new finding. The owner's original bug (13a) was on a *valid*
+  ghost; this test's own ghost state doesn't match that exactly, so the "no patch" result supports the lag
+  hypothesis but does not conclusively confirm it for the precise valid-ghost case. Recorded in `docs/open-
+  questions.md` OQ-775.
+- **Step 6 (determinism, no-prior-answer):** new `play_test.cpp` case
+  ("ROAD-GHOST-FLICKER-1 -- a road probe is answered within a poll...") drives `PlayRunner::loop()` with the
+  existing `ManualClock` test double, requests a road probe, releases exactly one poll (not a whole turn), and
+  confirms the answer lands and `PlayRunner::state_hash()` is unchanged — `anno_sim_tests` was correctly left
+  untouched (`PlayRunner` is app-layer, confirmed by the egm-review's codebase check). Added the no-prior-
+  shaped-answer case directly into `road_ghost_flicker.script` (the rotation test's first hover) rather than as a
+  separate step, since the script's own first `tool.road.drawn_shaped == 1` check after the first match already
+  demonstrates nothing is drawn before that point (no change needed beyond what step 4 already provides; the
+  Goal's own "draw nothing before any shaped answer" was already true by construction once step 4 landed, so no
+  additional script assertion was added for it specifically — noted here rather than silently assumed).
+- Gates:
+  - msvc build (`anno1503`, `anno_app_tests`, `anno_sim_tests`): green.
+  - CTest `anno_app_tests` (413/413, including the new determinism case), `anno_sim_tests` (1696/1696, confirming
+    no sim change), `viewer_wiring_ui_roads`/`_pixel_check`/`_shape`/`_shape_pixel_check` (all 4, unchanged, still
+    pass), `viewer_wiring_road_ghost_flicker` and `_pixel_check` (new, both pass).
+  - `tools/check_unix_warnings.sh` in WSL Ubuntu: passed.
+  - clang-format 23.1.3: clean on every touched file.
+  - Hosted CI: pending this push.
+- No check, oracle or spec was edited to force a pass; `road_ghost_flicker.script`'s assertions were tightened
+  (not loosened) between the pre-fix baseline and the final committed version, and the baseline's own numbers are
+  recorded above rather than discarded (owner rule 2026-11-28).
+- Numstat (`git diff --numstat a19bde88 HEAD`): `src/app/CMakeLists.txt` +18-0; `src/app/src/dev_script.cpp`
+  +9-3; `src/app/src/play.cpp` +5-0; `src/app/src/viewer.cpp` +54-6; `src/app/tests/play_test.cpp` +25-0;
+  `tools/test/road_ghost_flicker_pixel_check.py` +145-0 (new); `tools/test/viewer_wiring/road_ghost_flicker.script`
+  +102-0 (new); `docs/BUILDINGSOBJECTS.md` +7-0; `docs/open-questions.md` +9-0;
+  `docs/orchestration/REPORTS.md` +<this entry>-0. No deletions anywhere; nothing crosses the deletion-guard
+  threshold.
+- Decisions and reasoning:
+  - The sea-drag coordinates ((1060,442)→(1042,442)) were probed fresh for this packet (not given by the
+    packet text): `hover-land`/`hover-sea` at a range of x values with a dirt road armed showed `valid` for
+    x∈[1048,1060] and `OutOfIsland`-refused for x∈[1040,1046] at y=442 — used as, respectively, the "in-territory"
+    and "open sea" portions of the drag. A continuous drag through this range turned out `refused` throughout the
+    sea portion (see step 5's caveat above), not `valid` as the single-tile probe suggested — recorded, not
+    hidden.
+  - `tools/test/road_ghost_flicker_pixel_check.py` was placed at `tools/test/`, not
+    `tools/test/viewer_wiring/` as the packet's own Files section states, to match the real convention
+    `roads_shape_pixel_check.py` already uses. A deliberate, cheap deviation from the packet's literal path.
+  - The Risk section's frequency mitigation (step 3's own re-run after step 4, checking the running-loop call
+    against the `note_behind()` candidate) was folded into step 3's write-up above rather than a separate
+    re-run, since step 3 was already stopped-and-reported before step 4 landed.
+- For the orchestrator/owner to check: the owner drags roads in the viewer, on land and onto the sea, before
+  landing (packet Acceptance); whether step 3's second cause and the sea-drag caveat (step 5) warrant a follow-up
+  packet, given both are named but unresolved here.
+- Time spent / subagents used: no subagents (EGM §2B/§4 skipped per the executor rule). EGM: §1 critique and §2A
+  checklist at `cache/egm/road-ghost-flicker-1-checklist.md` (uncommitted, this worktree), baseline `a19bde88`.
+- **CI:** `46219388405` on `9334f70f` — green on the first push.
+
+### Fix round 1 of 2 (orchestrator review of `9334f70f`, 2026-11-29)
+
+The `viewer.cpp`/`play.cpp` fix itself was accepted unchanged. Tests/evidence only:
+
+1. **Step 6 determinism test was trivial (ran zero turns).** Added a second `play_test.cpp` case: two `PlayRunner`s
+   on independently-constructed `empty_world()`s, both driven through `kTurns = 5` turns with `ManualClock`;
+   runner A gets a *changed* road probe requested before every poll (so `answer_inspection_while_paused()` does
+   real work, not an early-return no-op, on every pump); confirms the answer lands, both runners' `turn` actually
+   reaches `kTurns - 1` (0-based), and `state_hash()` is identical between the two. Kept the original "answered
+   within one poll" case unchanged, as asked.
+2. **`tool.road.drawn_shaped` is now checked after every `wait fact tool.road.ready == 1`** (rot1, rot2, rot3, the
+   fifth-tile stability check), not just rot0. At `sea_drag_settled` it is **reported, not asserted**: `1` —
+   the sim still computes shaped geometry for a refused path (shaping and validity are separate checks), so this
+   is not itself surprising, just recorded per the owner's "not asserted" instruction.
+3. **First frame of a drag:** added `expect fact tool.road.drawn_shaped == 0` and a `drag_first_frame` screenshot
+   immediately after `ldown-land 1254 530` (one frame, no extra wait). Confirmed deterministic across 4 repeated
+   runs — no sleep or hook added; the 10 ms sim-poll round trip reliably hasn't landed within one CPU-dummy-driver
+   frame in this environment.
+4. Screenshots copied to `C:\Users\altin\Pictures\anno-review\ROAD-GHOST-FLICKER-1\`: `flicker_rot0-3.png`,
+   `drag_first_frame.png` at the top level, `enhanced\` and `original\` each holding `sea_drag_shore/mid/settled.png`
+   (11 files total).
+5. Reworded the post-fix `unshaped_frames == 0` claim: it holds **by construction** (`recs` is never
+   `&road_ghost_path_` after the fix, so the counter's increment condition can't fire), not "verified across
+   repeated runs" — the pre-fix 43/46 is the measured evidence that the condition used to fire.
+6. Fixed the broken sentence in the `CMakeLists.txt` comment above `viewer_wiring_road_ghost_flicker`.
+
+Gates re-run: `anno_app_tests` 414/414 (the new case passing after an off-by-one fix on `turn`'s 0-based index),
+`viewer_wiring_ui_roads*`/`viewer_wiring_road_ghost_flicker*` (6/6), clang-format clean, `check_unix_warnings.sh`
+in WSL — passed.
+- Numstat for this round (`git diff --numstat 9334f70f HEAD`): `docs/orchestration/REPORTS.md` +37-3;
+  `src/app/CMakeLists.txt` +3-3; `src/app/tests/play_test.cpp` +57-0;
+  `tools/test/viewer_wiring/road_ghost_flicker.script` +13-0. No deletions anywhere; nothing crosses the
+  deletion-guard threshold.
+- **CI:** pending this round's push.

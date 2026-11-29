@@ -77,6 +77,8 @@ class DevInput {
 
     [[nodiscard]] std::optional<sim::TypeId> selected() const;
     [[nodiscard]] const sim::BuildingType* selected_type() const;
+    /// The type registry the tool reads (immutable data).
+    [[nodiscard]] const sim::TypeRegistry* registry() const { return registry_.get(); }
     /// Arms `type` directly (UI.2 C4, the construction menu's cell click): the same effect on
     /// `selected()` as cycling to it with NextType/PrevType enough times, but by id, in one call.
     /// Leaves rotation, demolish mode and a press in progress exactly as NextType/PrevType do

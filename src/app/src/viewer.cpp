@@ -900,12 +900,66 @@ class Viewer {
     std::shared_ptr<const render::ObjectsPatch> cached_patch_;
     /// ROADS-3: live road ghost path, plan, probe match state and drawn sprite count.
     std::vector<sim::PlacementWire> road_ghost_path_;
-    /// ROADS-2b: the sim's shaped records for road_ghost_path_ (empty until the probe answered).
+    /// ROADS-2b/ROAD-GHOST-RCA-1: road_ghost_path_ after the reshaper, computed by the window in
+    /// the same ghost_refresh that built the path (RoadTilesView::shape: the sim's own pure
+    /// function on the published road tiles), so the drawn pieces always belong to the drawn
+    /// path, as in the original (the cursor reshapes in its own input call, AnnoFrame
+    /// 0x1004b6e0). Only the verdict (valid/affordable prefix) still comes from the sim's probe.
     std::vector<sim::PlacementWire> road_ghost_shaped_;
     RoadGhostPlan road_ghost_plan_;
     bool road_probe_matched_ = false;
     std::size_t road_ghost_drawn_ = 0;
     bool last_road_commit_matched_preview_ = false;
+    /// ROAD-GHOST-FLICKER-1: ghost_refresh's own previous-call state, used by
+    /// tool.road.probe_lost.
+    std::optional<sim::TileXY> prev_hover_;
+    bool prev_road_probe_matched_ = false;
+    /// ROAD-GHOST-FLICKER-1: cumulative counts for the new dev-script facts (never reset
+    /// mid-session). road_unshaped_frames_ is mutable: road_ghost_previews is const but is the
+    /// one place, shared by both draw paths, that decides shaped vs. unshaped each frame.
+    std::size_t road_probe_lost_ = 0;
+    mutable std::size_t road_unshaped_frames_ = 0;
+    /// ROAD-GHOST-FLICKER-1: tool.road.drawn_shaped -- this frame's own shaped-and-drawn state
+    /// (also mutable, set inside road_ghost_previews).
+    mutable bool road_drawn_shaped_ = false;
+    /// ROAD-GHOST-RCA-1: tool.road.gap_frames -- frames drawn with a valid road ghost armed over
+    /// the map whose ghost had no sprite at all (the "blank" flicker of the owner's test); and
+    /// tool.road.shape_mismatch -- ghost refreshes where the sim's own shaped answer for the same
+    /// probe differed from the window's (a parity check of the two runs of one function).
+    mutable std::size_t road_gap_frames_ = 0;
+    /// ROAD-GHOST-RCA-1: the road a release just committed, drawn as its ghost until the picture
+    /// shows the placed road (command_visibility no longer waiting), so no frame between the
+    /// release and the sim's turn shows neither (the owner's test: 4-12 empty frames). Dropped
+    /// when the command is refused or lost, or kRoadCommitHoldMs after it ran as a safety bound
+    /// (a queued command, e.g. while paused, is held until it runs).
+    std::vector<sim::PlacementWire> road_commit_ghost_;
+    /// ROAD-GHOST-RCA-1: whether the ghost hid objects (trees) at the release, and
+    /// tool.road.hold_tree_pops -- how often the hiding was dropped while that release was still
+    /// held (road_02.mp4 f2422-2425: a tree drawn over the held road).
+    bool road_hold_hid_trees_ = false;
+    std::size_t road_hold_tree_pops_ = 0;
+    std::optional<CommandId> road_commit_receipt_;
+    Clock::time_point road_commit_at_{};
+    /// Set by a release, cleared by the next pointer motion: like the original (the release clears
+    /// the ghost and none is written until the next move event, AnnoFrame 0x1004b5c7-0x1004b69e,
+    /// 0x100052a0), no live ghost is drawn in between.
+    std::optional<sim::TileXY> road_release_tile_;
+    /// Keeps road_commit_ghost_ current (window thread, every loop).
+    void road_commit_tick();
+    std::size_t road_shape_mismatch_ = 0;
+    /// When the current road path was first asked (ghost_refresh; a changed path restarts it).
+    Clock::time_point road_probe_asked_at_{};
+    /// Whether a road probe is asked and not answered yet (the window then polls quickly), for at
+    /// most kRoadProbeFastPollMs: the sim answers within one 10 ms poll, also while paused; a probe
+    /// that is never answered (no city, a stopped runner) must not keep the window spinning.
+    [[nodiscard]] bool road_probe_pending() const {
+        constexpr auto kRoadProbeFastPollMs = std::chrono::milliseconds(250);
+        return dev_ != nullptr && dev_->land_road_armed() && !road_ghost_path_.empty() &&
+               !road_probe_matched_ && Clock::now() - road_probe_asked_at_ < kRoadProbeFastPollMs;
+    }
+    /// ANNO_PUBLISH_STATS: the window's own road shaping cost per ghost refresh (microseconds).
+    std::vector<std::uint64_t> stat_road_shape_us_;
+    bool road_shape_stats_ = std::getenv("ANNO_PUBLISH_STATS") != nullptr;
     [[nodiscard]] std::vector<Preview> road_ghost_previews(const render::Scene& scene,
                                                            std::uint64_t time) const;
     /// Asks the sim about the record a click would send (PlayRunner::request_build_probe) and
@@ -1519,6 +1573,11 @@ std::string Viewer::run() {
                 wait_ms =
                     static_cast<int>(std::clamp<std::uint64_t>(ghost_blink_.ms_to_flip(), 1, 100));
             }
+            if (road_probe_pending()) {
+                // ROAD-GHOST-RCA-1: the sim answers a road probe within one 10 ms poll; pick the
+                // verdict up at once instead of after the next event or 100 ms.
+                wait_ms = 1;
+            }
             if (retry_at_) {
                 const auto left =
                     std::chrono::duration_cast<std::chrono::milliseconds>(*retry_at_ - Clock::now())
@@ -1589,6 +1648,17 @@ std::string Viewer::run() {
     }
     SDL_DestroyWindow(window_);
     SDL_Quit();
+    if (!stat_road_shape_us_.empty()) {
+        // ROAD-GHOST-RCA-1: the measurement ANNO_PUBLISH_STATS asks for (window thread).
+        std::vector<std::uint64_t> v = stat_road_shape_us_;
+        std::sort(v.begin(), v.end());
+        std::fprintf(
+            stderr,
+            "publish stats: road ghost shape n %zu median %llu us p95 %llu us max %llu us\n",
+            v.size(), static_cast<unsigned long long>(v[v.size() / 2]),
+            static_cast<unsigned long long>(v[(v.size() * 95) / 100]),
+            static_cast<unsigned long long>(v.back()));
+    }
     return error_;
 }
 
@@ -1625,10 +1695,28 @@ void Viewer::handle(const SDL_Event& e) {
         const bool was_on = dev_->enabled();
         const auto hovered = dev_->hover();
         const auto ghost_hovered = dev_->ghost_hover();
+        if (e.type == SDL_EVENT_MOUSE_MOTION && road_release_tile_) {
+            road_release_tile_.reset(); // ROAD-GHOST-RCA-1: the next move event draws again
+            dirty_ = true;
+        }
         const bool check_road_commit = e.type == SDL_EVENT_MOUSE_BUTTON_UP &&
                                        e.button.button == SDL_BUTTON_LEFT &&
                                        dev_->land_road_armed();
         std::vector<sim::TypeId> expected_road_variants;
+        // ROAD-GHOST-RCA-1: the pieces the release commits, as the ghost drew them (the valid
+        // prefix the commit places, with its rewritten neighbours when it is the whole path).
+        std::vector<sim::PlacementWire> committed_ghost;
+        if (check_road_commit && !road_ghost_path_.empty() &&
+            road_ghost_shaped_.size() >= road_ghost_path_.size() &&
+            (ghost_ == GhostState::Valid || ghost_ == GhostState::Unaffordable)) {
+            const std::size_t n =
+                std::min(ghost_ == GhostState::Valid ? road_ghost_plan_.valid_count
+                                                     : road_ghost_plan_.affordable_count,
+                         road_ghost_path_.size());
+            const std::size_t total = n == road_ghost_path_.size() ? road_ghost_shaped_.size() : n;
+            committed_ghost.assign(road_ghost_shaped_.begin(),
+                                   road_ghost_shaped_.begin() + static_cast<std::ptrdiff_t>(total));
+        }
         if (check_road_commit && !road_ghost_path_.empty()) {
             expected_road_variants.reserve(road_ghost_path_.size());
             for (const sim::PlacementWire& w : road_ghost_path_) {
@@ -1646,6 +1734,13 @@ void Viewer::handle(const SDL_Event& e) {
         }
         for (sim::Command& command : step.commands) {
             latest_receipt_ = play_->runner().post_command(std::move(command));
+        }
+        if (check_road_commit && !step.commands.empty()) {
+            road_commit_ghost_ = std::move(committed_ghost);
+            road_hold_hid_trees_ = ghost_suppressed_ > 0;
+            road_commit_receipt_ = latest_receipt_;
+            road_commit_at_ = Clock::now();
+            road_release_tile_ = dev_->ghost_hover();
         }
         if (step.taken && step.commands.empty() && e.type == SDL_EVENT_MOUSE_BUTTON_UP &&
             e.button.button == SDL_BUTTON_LEFT) {
@@ -3037,22 +3132,44 @@ void Viewer::refresh_visibility_title() {
 std::vector<Preview> Viewer::road_ghost_previews(const render::Scene& scene,
                                                  std::uint64_t time) const {
     std::vector<Preview> out;
+    road_drawn_shaped_ = false;
     if (dev_ == nullptr || !dev_->land_road_armed()) {
         return out;
     }
     const std::size_t n = std::min(road_ghost_plan_.draw_count, road_ghost_path_.size());
-    // ROADS-2b: the shaped pieces when the sim answered (the path's records first, then the
-    // rewritten neighbours, drawn only with the whole path, as their shapes assume it).
-    const bool shaped = road_ghost_shaped_.size() >= road_ghost_path_.size();
-    const std::vector<sim::PlacementWire>& recs = shaped ? road_ghost_shaped_ : road_ghost_path_;
-    const std::size_t total = shaped && n == road_ghost_path_.size() ? recs.size() : n;
-    out.reserve(total);
+    // ROADS-2b/ROAD-GHOST-RCA-1: the shaped pieces of this frame's own path (the path's records
+    // first, then the rewritten neighbours, drawn only with the whole path, as their shapes
+    // assume it). road_ghost_shaped_ is always the reshape of road_ghost_path_ (ghost_refresh
+    // computes both together), so a raw, unshaped record is never drawn.
+    const std::vector<sim::PlacementWire>& recs = road_ghost_shaped_;
+    // ROAD-GHOST-RCA-1: the road just committed, until the picture shows it.
+    for (const sim::PlacementWire& rec : road_commit_ghost_) {
+        if (auto p =
+                make_type_preview(scene, rec.type, rec.rotation, {rec.x, rec.y}, group_, time)) {
+            out.push_back(std::move(*p));
+        }
+    }
+    const std::size_t held = out.size();
+    if (recs.size() < road_ghost_path_.size()) {
+        ++road_unshaped_frames_; // regression guard: never true while ghost_refresh shapes
+        return out;
+    }
+    // No live ghost after a release until the pointer moves (the original writes none until the
+    // next move event, AnnoFrame 0x100052a0 sends one only when the pointer or camera moved).
+    const bool live = !road_release_tile_;
+    const std::size_t total = !live ? 0 : (n == road_ghost_path_.size() ? recs.size() : n);
+    out.reserve(held + total);
     for (std::size_t i = 0; i < total; ++i) {
         const sim::PlacementWire& rec = recs[i];
         if (auto p =
                 make_type_preview(scene, rec.type, rec.rotation, {rec.x, rec.y}, group_, time)) {
             out.push_back(std::move(*p));
         }
+    }
+    road_drawn_shaped_ = out.size() > held;
+    if (live && out.size() == held && road_ghost_plan_.state == GhostState::Valid &&
+        !road_ghost_path_.empty()) {
+        ++road_gap_frames_;
     }
     // Painter's order so isometric depth overlaps consistently across multi-tile road ghosts.
     std::sort(out.begin(), out.end(), [](const Preview& a, const Preview& b) {
@@ -3077,25 +3194,63 @@ bool Viewer::ghost_refresh() {
         if (play_ != nullptr) {
             play_->runner().request_build_probe(std::nullopt);
         }
-        road_ghost_path_ = dev_->input().road_preview_placements(*hover);
+        {
+            std::vector<sim::PlacementWire> path = dev_->input().road_preview_placements(*hover);
+            if (path != road_ghost_path_) {
+                road_probe_asked_at_ = Clock::now();
+            }
+            road_ghost_path_ = std::move(path);
+        }
         RoadPathProbe probe{*dev_->setup().city, road_ghost_path_};
         std::optional<sim::RoadPathCheck> verdict;
+        road_ghost_shaped_ = road_ghost_path_;
         if (play_ != nullptr) {
             play_->runner().request_road_probe(probe);
             const auto snap = play_->runner().snapshot();
-            road_ghost_shaped_.clear();
+            // ROAD-GHOST-RCA-1: the shape now, from the published road tiles (as the original's
+            // cursor does in its own input call); the sim's probe answers only the verdict.
+            const sim::TypeRegistry* types = dev_->input().registry();
+            if (snap && snap->road_tiles && types != nullptr) {
+                const auto t0 = road_shape_stats_ ? Clock::now() : Clock::time_point{};
+                road_ghost_shaped_ = snap->road_tiles->shape(*types, probe.city.island.v,
+                                                             road_ghost_path_, road_commit_ghost_);
+                if (road_shape_stats_ && stat_road_shape_us_.size() < 1000000) {
+                    stat_road_shape_us_.push_back(static_cast<std::uint64_t>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0)
+                            .count()));
+                }
+            }
             if (snap && snap->road_probe && snap->road_probe->probe == probe) {
                 verdict = snap->road_probe->check;
-                road_ghost_shaped_ = snap->road_probe->shaped;
+                // A held commit is in the window's shape and not yet in the sim's world.
+                if (road_commit_ghost_.empty() && snap->road_probe->shaped != road_ghost_shaped_) {
+                    ++road_shape_mismatch_;
+                }
             }
         }
+        const bool was_matched = road_probe_matched_;
         const auto verdict_before = ghost_verdict_;
         road_probe_matched_ = verdict.has_value();
+        // ROAD-GHOST-FLICKER-1: tool.road.probe_lost -- the hover tile held steady but the match
+        // that was true last call is false this call.
+        if (prev_hover_ && *prev_hover_ == *hover && prev_road_probe_matched_ &&
+            !road_probe_matched_) {
+            ++road_probe_lost_;
+        }
+        prev_hover_ = hover;
+        prev_road_probe_matched_ = road_probe_matched_;
         road_ghost_plan_ =
             plan_road_ghost(RoadGhostInputs{true, pointer_on_chrome, road_ghost_path_.size(),
                                             verdict, ghost_, ghost_blink_.hidden()});
         if (!road_probe_matched_ && road_ghost_plan_.state != GhostState::Hidden) {
-            road_ghost_plan_.draw_count = std::min(prev_draw, road_ghost_path_.size());
+            // ROAD-GHOST-RCA-1: until the verdict for this path arrives (one sim poll), a ghost
+            // that was wholly valid stays wholly drawn on the new path, so a tile step never
+            // blanks it; otherwise the previous prefix, as before.
+            const bool all_valid_before = road_ghost_plan_.state == GhostState::Valid &&
+                                          prev_path_size != 0 && prev_draw == prev_path_size;
+            road_ghost_plan_.draw_count = all_valid_before
+                                              ? road_ghost_path_.size()
+                                              : std::min(prev_draw, road_ghost_path_.size());
             road_ghost_plan_.draw_refusal_box = (road_ghost_plan_.state == GhostState::Refused);
         }
         ghost_ = road_ghost_plan_.state;
@@ -3108,13 +3263,15 @@ bool Viewer::ghost_refresh() {
         }
         return ghost_ != before || ghost_verdict_ != verdict_before ||
                road_ghost_plan_.draw_count != prev_draw ||
-               road_ghost_path_.size() != prev_path_size;
+               road_ghost_path_.size() != prev_path_size || road_probe_matched_ != was_matched;
     }
 
     road_ghost_path_.clear();
     road_ghost_shaped_.clear();
     road_ghost_plan_ = {};
     road_probe_matched_ = false;
+    prev_hover_.reset();
+    prev_road_probe_matched_ = false;
     GhostInputs in;
     in.pointer_on_chrome = pointer_on_chrome;
     std::optional<BuildProbe> probe;
@@ -3152,11 +3309,14 @@ bool Viewer::ghost_refresh() {
 
 void Viewer::ghost_update_patch(const render::Scene& scene) {
     auto clear_patch = [&]() {
+        if (!road_commit_ghost_.empty() && road_hold_hid_trees_ && ghost_suppressed_ > 0) {
+            ++road_hold_tree_pops_;
+        }
         frames_.set_objects_patch({});
         ghost_suppressed_ = 0;
     };
     if (dev_ == nullptr || !dev_->enabled() || dev_->input().demolish_mode() ||
-        ghost_ == GhostState::Hidden || group_ >= render::kGroups) {
+        (ghost_ == GhostState::Hidden && road_commit_ghost_.empty()) || group_ >= render::kGroups) {
         clear_patch();
         return;
     }
@@ -3175,9 +3335,16 @@ void Viewer::ghost_update_patch(const render::Scene& scene) {
     std::vector<Cover> covers;
     const auto ix0 = std::int64_t{dev_->setup().island.x0};
     const auto iy0 = std::int64_t{dev_->setup().island.y0};
-    if (dev_->land_road_armed()) {
+    // ROAD-GHOST-RCA-1: the held commit hides what it covers too, so no tree shows through it.
+    for (const sim::PlacementWire& w : road_commit_ghost_) {
+        if (const auto c = cover_of(scene.anlagen, w.type.v, std::int64_t{w.x} - ix0,
+                                    std::int64_t{w.y} - iy0, w.rotation)) {
+            covers.push_back(*c);
+        }
+    }
+    if (dev_->land_road_armed() && ghost_ != GhostState::Hidden && !road_release_tile_) {
         const std::size_t drawn = std::min(road_ghost_plan_.draw_count, road_ghost_path_.size());
-        covers.reserve(drawn);
+        covers.reserve(covers.size() + drawn);
         for (std::size_t i = 0; i < drawn; ++i) {
             const sim::PlacementWire& w = road_ghost_path_[i];
             if (const auto c = cover_of(scene.anlagen, w.type.v, std::int64_t{w.x} - ix0,
@@ -3185,6 +3352,8 @@ void Viewer::ghost_update_patch(const render::Scene& scene) {
                 covers.push_back(*c);
             }
         }
+    } else if (dev_->land_road_armed()) {
+        // nothing live to cover
     } else if (ghost_building_shown()) {
         if (const auto hover = dev_->ghost_hover(); hover) {
             if (const sim::BuildingType* type = dev_->input().selected_type(); type != nullptr) {
@@ -3203,6 +3372,16 @@ void Viewer::ghost_update_patch(const render::Scene& scene) {
     std::vector<std::size_t> indices =
         collect_suppressed_object_indices(scene, *island_idx, covers);
     if (indices.empty()) {
+        // ROAD-GHOST-RCA-1 (road_02.mp4 f2422-2425): the picture that placed the held road has
+        // already removed the trees under it, while the chunks on screen are still the old ones
+        // with the trees. Keep the last patch (built on the previous scene) until the hold ends,
+        // which is the frame the placed road is presented in.
+        if (!road_commit_ghost_.empty() && cached_patch_ && patch_group_ == group_ &&
+            patch_island_ == *island_idx) {
+            frames_.set_objects_patch(cached_patch_);
+            ghost_suppressed_ = patch_indices_.size();
+            return;
+        }
         clear_patch();
         return;
     }
@@ -3228,6 +3407,32 @@ void Viewer::ghost_update_patch(const render::Scene& scene) {
     ghost_suppressed_ = patch_indices_.size();
 }
 
+void Viewer::road_commit_tick() {
+    if (!road_commit_receipt_) {
+        return;
+    }
+    // shortcut: a fixed safety bound after the command ran; a change the picture never reports
+    // stops being drawn after it. A queued command (paused game) is held until it runs.
+    constexpr auto kRoadCommitHoldMs = std::chrono::milliseconds(2000);
+    bool done = play_ == nullptr;
+    if (!done) {
+        const std::optional<CommandOutcome> latest =
+            play_->runner().feedback(road_commit_receipt_).latest;
+        if (!latest || latest->state == CommandOutcome::State::Queued) {
+            road_commit_at_ = Clock::now(); // still waiting for its turn: the bound starts later
+        } else {
+            done = latest->state != CommandOutcome::State::Applied ||
+                   !visibility_waiting(command_visibility(latest)) ||
+                   Clock::now() - road_commit_at_ > kRoadCommitHoldMs;
+        }
+    }
+    if (done) {
+        road_commit_ghost_.clear();
+        road_commit_receipt_.reset();
+        dirty_ = true;
+    }
+}
+
 void Viewer::ghost_tick() {
     // Whole window milliseconds since the last tick; the fraction stays for the next one.
     const auto now = Clock::now();
@@ -3245,6 +3450,7 @@ void Viewer::ghost_tick() {
     const bool shown_before = ghost_building_shown();
     const std::size_t road_before = road_ghost_plan_.draw_count;
     static_cast<void>(ghost_blink_.advance(dt));
+    road_commit_tick();
     const bool changed = ghost_refresh();
     if (changed || ghost_building_shown() != shown_before ||
         road_ghost_plan_.draw_count != road_before) {
@@ -3765,6 +3971,17 @@ void Viewer::script_tick() {
             : std::string("pending");
     st.facts["tool.road.drawn"] = std::to_string(road_ghost_drawn_);
     st.facts["tool.road.commit_matched_preview"] = last_road_commit_matched_preview_ ? "1" : "0";
+    // ROAD-GHOST-FLICKER-1: cumulative counts, never reset mid-session (docs/ui.md does not exist;
+    // the rest of the tool.road.* facts are only named here and in the .script files that read
+    // them -- a facts-index doc is its own, separate ticket, not this one).
+    st.facts["tool.road.unshaped_frames"] = std::to_string(road_unshaped_frames_);
+    st.facts["tool.road.probe_lost"] = std::to_string(road_probe_lost_);
+    st.facts["tool.road.drawn_shaped"] = road_drawn_shaped_ ? "1" : "0";
+    st.facts["tool.road.gap_frames"] = std::to_string(road_gap_frames_);
+    st.facts["tool.road.shape_mismatch"] = std::to_string(road_shape_mismatch_);
+    st.facts["tool.road.commit_held"] = std::to_string(road_commit_ghost_.size());
+    st.facts["tool.road.hold_hid_trees"] = road_hold_hid_trees_ ? "1" : "0";
+    st.facts["tool.road.hold_tree_pops"] = std::to_string(road_hold_tree_pops_);
     // ROADS-2b: the sim's shaped pieces for the current road preview, "id:rotation" per record in
     // record order (the path, then the rewritten neighbours), or "none". A straight's cosmetic
     // variant (2521-2524, the variant deck) is folded to its family's first straight.

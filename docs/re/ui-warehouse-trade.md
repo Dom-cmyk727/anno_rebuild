@@ -115,7 +115,7 @@ page background `info_bk` (`STADT_BILANZ_BK` at (779, 301)), the eight tabs `inf
 ### 2.3 Commands sent from the city panel (D)
 
 The page reaches the command sender by `[page+0x62c]` slot +0x98 (AnnoFrame object, vtable 0x100893ec,
-installed at AnnoFrame 0x100608a1). Records are written with sender slot +0x144 (record, length).
+installed at AnnoFrame 0x1006089f, `mov dword [edi], 0x100893ec`). Records are written with sender slot +0x144 (record, length).
 The vtable's RTTI name is `tNetClientNet` (P, `.?AVtNetClientNet@@` through the locator at
 0x100893ec - 4): the three packers below are the **multiplayer client's**; single player applies
 the same action directly through `tNetClient` (OQ-005, `AnnoFrame.dll` 0x100589a0). The byte

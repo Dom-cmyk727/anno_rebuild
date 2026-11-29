@@ -214,6 +214,22 @@ def main(argv):
                 print(f"construction_demolish: exact match on {checked} opaque pixels "
                      f"(wrong-input control correctly rejected: {bad_wrong} of {checked_wrong})")
 
+        # UI-PAUSE-2a: the pause text/label's own hud.txt indices against Texte.dat, run
+        # unconditionally (not gated on the capture below) so a missing capture cannot hide a
+        # wrong index.
+        if texte_line(game_dir, "MESSAGEBOX", 16) != b"Continue game":
+            print("hud_paused: skipping the pause text/label string check "
+                 "(game_dir's MESSAGEBOX is not GOG English)")
+        else:
+            for name, expected in (("pause_text", b"Pause!"), ("pause_label", b"Continue game")):
+                el = by_name[name]
+                index = int(el["text_index"])
+                actual = texte_line(game_dir, el["text_section"], index)
+                if actual != expected:
+                    failures.append(
+                        f"hud_paused: {name} text_index {index} is {actual!r}, expected "
+                        f"{expected!r}")
+
         # Row 10: the pause parchment and its button over hud_idle's own base.
         png = session_dir / "hud_paused_live.png"
         if not png.is_file():

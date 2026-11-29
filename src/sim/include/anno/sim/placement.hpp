@@ -16,15 +16,18 @@
 
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <anno/sim/building.hpp>
+#include <anno/sim/command.hpp>
 #include <anno/sim/config.hpp>
 #include <anno/sim/ids.hpp>
 #include <anno/sim/island.hpp>
 #include <anno/sim/production.hpp>
 #include <anno/sim/reject.hpp>
+#include <anno/sim/road_shape.hpp>
 #include <anno/sim/seams.hpp>
 #include <anno/sim/types.hpp>
 
@@ -144,6 +147,18 @@ struct RoadParams {
 /// bits are the road or the slope class, no coverage bit 0x10, a mode other than the single-quad
 /// average (flag word & 3 != 1) and a non-empty footprint. Facts of the parsed type only.
 [[nodiscard]] bool is_land_road(const BuildingType& t, const RoadParams& params = {});
+
+/// ROADS-2b: a road drag's records after the original's reshaper (road_shape.hpp; AnnoWelt
+/// 0x1007cc40, table 0x100c9d90), the objects already on the island given by `existing`. The road
+/// records (land roads whose id the reshaper places) form the path in record order; each gets its
+/// shaped id and rotation, and every existing road beside the path whose piece changes is appended
+/// as a re-lay record (a copy of the first road record with the new id, tile and rotation). Other
+/// records are kept. A pure function: the sim's commit and probe (World::shape_road_path) and the
+/// window's road preview (ROAD-GHOST-RCA-1, the original reshapes the ghost in the cursor's own
+/// input call, BUILDINGSOBJECTS 10.1 item 9) run this same code.
+[[nodiscard]] std::vector<PlacementWire>
+shape_road_placements(const TypeRegistry& types, std::span<const PlacementWire> records,
+                      const RoadAt& existing);
 
 /// Whether `t` belongs to a non-bridge road surface family (group `params.road_group`, not
 /// `params.bridge_prodtype`, and `params.road_family_flag` set).

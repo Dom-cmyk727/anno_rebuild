@@ -377,3 +377,57 @@ TEST_CASE("occupied blocking outline (ADAPTATION): outlines blocking building fo
     q.target = {1020, 420, 2, 2};
     CHECK(app::occupied_blocking_boxes(q).empty());
 }
+
+TEST_CASE(
+    "ghost suppression, road path: hides only overlappable objects on the path's tiles, never "
+    "a rock, never an object beside the path (ROAD-GHOST-RCA-1)") {
+    // Owner, 2026-11-29: "make sure rocks and bushes dont disappear". A road ghost (and the held
+    // release, which keeps the same patch) hides only flag-0x20 objects on its own tiles, as every
+    // ghost does (the original draws the ghost tile instead of the real one, AnnoWelt
+    // 0x1009e267-0x1009e306): a rock (no 0x20) on the path stays, a bush beside it stays.
+    constexpr std::uint16_t kBush = 72;  // ROHSTOFF-like, flag 0x29
+    constexpr std::uint16_t kRock = 150; // FELSEN, 0x8018: no 0x20
+    constexpr std::uint16_t kRoad = 2520;
+
+    auto backing = std::make_shared<std::vector<std::vector<std::uint8_t>>>();
+    std::vector<std::uint8_t> h_bush, h_rock, h_road;
+    anno::formats::anlagen::AnlagenFile anlagen;
+    anlagen.entries.push_back(make_anlagen_entry(kBush, h_bush, 1, 1, 0x0029));
+    anlagen.entries.push_back(make_anlagen_entry(kRock, h_rock, 1, 1, 0x8018));
+    anlagen.entries.push_back(make_anlagen_entry(kRoad, h_road, 1, 1, 0x4186));
+
+    backing->push_back(std::vector<std::uint8_t>(64, 0));
+    // The path runs along y = 4 from x = 3 to x = 6: a bush on it at (4, 4), a rock on it at
+    // (5, 4), a bush beside it at (5, 5) and one at (7, 4) past its end.
+    backing->push_back(make_gelaende_payload(
+        0, 0, 20, 20, {{kBush, 4, 4}, {kRock, 5, 4}, {kBush, 5, 5}, {kBush, 7, 4}}));
+    anno::formats::insel::Island island;
+    island.head = (*backing)[0];
+    island.number = 1;
+    island.x = 1000;
+    island.y = 400;
+    island.width = 20;
+    island.height = 20;
+    anno::formats::chunk::Chunk gel;
+    gel.name_field = {'G', 'E', 'L', 'A', 'E', 'N', 'D', 'E', 0, 0, 0, 0};
+    gel.payload = (*backing)[1];
+    island.records.push_back(gel);
+
+    auto scene = anno::render::Scene::create(
+        "road-suppress", {island}, anno::assets::island::GroundTextures{}, std::move(anlagen),
+        anno::render::kHeightLift, backing);
+    REQUIRE(scene->island_lists(0).other.size() == 4);
+
+    std::vector<app::Cover> covers;
+    for (std::int64_t x = 3; x <= 6; ++x) {
+        const auto c = app::cover_of(scene->anlagen, kRoad, x, 4, 0);
+        REQUIRE(c);
+        covers.push_back(*c);
+    }
+    const auto hidden = app::collect_suppressed_object_indices(*scene, 0, covers);
+    REQUIRE(hidden.size() == 1); // only the bush on the path
+    const auto& obj = scene->island_lists(0).other[hidden[0]].first;
+    CHECK(obj.anlage == kBush);
+    CHECK(obj.x == 4);
+    CHECK(obj.y == 4);
+}

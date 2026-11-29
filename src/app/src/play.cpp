@@ -483,6 +483,8 @@ PlayRunner::PlayRunner(sim::World world, unsigned speed_percent, PlaySchedule* s
         auto first = std::make_shared<PlaySnapshot>();
         refresh_territory();
         first->territory = territory_;
+        refresh_road_tiles();
+        first->road_tiles = road_tiles_;
         first->map_figures =
             std::make_shared<const std::vector<MapFigure>>(collect_map_figures(world_));
         refresh_status_icons();
@@ -578,8 +580,12 @@ void PlayRunner::stop() {
         };
         line("turn", stat_turn_us_);
         line("snapshot build", stat_snapshot_us_);
+        if (!stat_road_tiles_us_.empty()) {
+            line("road tiles copy", stat_road_tiles_us_);
+        }
         stat_turn_us_.clear();
         stat_snapshot_us_.clear();
+        stat_road_tiles_us_.clear();
     }
 }
 
@@ -1162,6 +1168,11 @@ void PlayRunner::publish(std::uint64_t turn_us, std::uint64_t turn, std::size_t 
     // UI-MINIMAP-1 B2: the minimap's owners (republished unchanged while equal) and its figures.
     refresh_territory();
     next->territory = territory_;
+    // ROAD-GHOST-RCA-1: the road tiles, copied again only when this turn changed a tile object.
+    if (batch && !batch->tile_deltas.empty()) {
+        refresh_road_tiles();
+    }
+    next->road_tiles = road_tiles_;
     next->map_figures = std::make_shared<const std::vector<MapFigure>>(collect_map_figures(world_));
     // UI-HARVEST-ICON-1 B: the status icons (republished unchanged while equal).
     refresh_status_icons();
@@ -1463,6 +1474,62 @@ void PlayRunner::refresh_status_icons() {
         return;
     }
     status_icons_ = std::make_shared<const std::vector<StatusIconView>>(std::move(now));
+}
+
+void PlayRunner::refresh_road_tiles() {
+    const auto start =
+        publish_stats_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const sim::RoadShapeTable table{};
+    auto now = std::make_shared<RoadTilesView>();
+    now->shaping = world_.road_drag_enabled();
+    const auto& islands = world_.islands();
+    now->by_island.resize(islands.size());
+    for (std::size_t i = 0; i < islands.size(); ++i) {
+        if (!islands[i]) {
+            continue;
+        }
+        const sim::TileLayer& tiles = islands[i]->tiles;
+        const std::uint32_t w = tiles.width();
+        const std::uint64_t n = tiles.tile_count();
+        for (std::uint64_t idx = 0; idx < n; ++idx) {
+            const std::uint32_t obj = tiles.object(idx);
+            if (obj == 0 || !sim::road_connects(table, obj)) {
+                continue;
+            }
+            const sim::TileXY at{tiles.x0() + static_cast<std::int32_t>(idx % w),
+                                 tiles.y0() + static_cast<std::int32_t>(idx / w)};
+            now->by_island[i].emplace(at, sim::RoadObject{obj, tiles.foot_rotation(idx)});
+        }
+    }
+    road_tiles_ = std::move(now);
+    if (publish_stats_ && stat_road_tiles_us_.size() < 1000000) {
+        stat_road_tiles_us_.push_back(
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                           std::chrono::steady_clock::now() - start)
+                                           .count()));
+    }
+}
+
+std::vector<sim::PlacementWire>
+RoadTilesView::shape(const sim::TypeRegistry& types, std::uint32_t island,
+                     std::span<const sim::PlacementWire> records,
+                     std::span<const sim::PlacementWire> pending) const {
+    if (!shaping || island >= by_island.size()) {
+        return {records.begin(), records.end()};
+    }
+    const std::map<sim::TileXY, sim::RoadObject>& roads = by_island[island];
+    const sim::RoadAt existing = [&roads,
+                                  pending](sim::TileXY p) -> std::optional<sim::RoadObject> {
+        // The last pending record on a tile wins (a re-laid neighbour follows its path tile).
+        for (auto it = pending.rbegin(); it != pending.rend(); ++it) {
+            if (it->x == p.x && it->y == p.y) {
+                return sim::RoadObject{it->type.v, it->rotation};
+            }
+        }
+        const auto it = roads.find(p);
+        return it != roads.end() ? std::optional{it->second} : std::nullopt;
+    };
+    return sim::shape_road_placements(types, records, existing);
 }
 
 void PlayRunner::refresh_territory() {

@@ -10,9 +10,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -30,6 +32,7 @@
 #include <anno/app/territory_view.hpp>
 #include <anno/formats/result.hpp>
 #include <anno/sim/road_drag.hpp>
+#include <anno/sim/road_shape.hpp>
 #include <anno/sim/world.hpp>
 
 namespace anno::app {
@@ -203,6 +206,30 @@ struct RoadPathProbeAnswer {
     std::vector<sim::PlacementWire> shaped;
 };
 
+/// ROAD-GHOST-RCA-1: every island's road tiles, copied from the World when they change, so the
+/// window reshapes its road ghost itself in the frame it draws it. The original writes the
+/// reshaped ghost in the cursor's own input call (AnnoFrame 0x1004b6e0 -> island +0x80 =
+/// AnnoWelt 0x1007cc40, all in one call stack: cache/re-road-cursor/notes.md), so it never shows a
+/// stale or missing shape; asking the sim thread and drawing whatever answer has arrived did
+/// (ROAD-GHOST-FLICKER-1's owner test, roads_docks01.mp4).
+struct RoadTilesView {
+    /// World::road_drag_enabled(): whether a road drag is reshaped at all.
+    bool shaping = false;
+    /// Per island slot: world tile -> the road object on it (the ids the reshaper connects,
+    /// RoadShapeTable::road_first..road_last; any other object never connects, 0x1007f177).
+    std::vector<std::map<sim::TileXY, sim::RoadObject>> by_island;
+    /// The records a road drag on `island` would place after the reshaper: the same pure function
+    /// the sim's commit and probe run (sim::shape_road_placements), on this copy. `pending` are
+    /// roads committed and not yet in this copy (the window's held release): they count as the
+    /// objects on their tiles, so a drag that joins a road just released shapes against it, as
+    /// the sim will once that command has run. `records` unchanged when not shaping or the island
+    /// is unknown.
+    [[nodiscard]] std::vector<sim::PlacementWire>
+    shape(const sim::TypeRegistry& types, std::uint32_t island,
+          std::span<const sim::PlacementWire> records,
+          std::span<const sim::PlacementWire> pending = {}) const;
+};
+
 struct PlaySnapshot {
     std::uint64_t tick = 0;
     std::uint64_t game_ms = 0;
@@ -282,6 +309,9 @@ struct PlaySnapshot {
     /// content does not change; its `version` grows when it does. Never null after the runner's
     /// constructor.
     std::shared_ptr<const TerritoryView> territory;
+    /// ROAD-GHOST-RCA-1: the islands' road tiles (RoadTilesView), republished unchanged until a
+    /// turn changes a tile object. Never null after the runner's constructor.
+    std::shared_ptr<const RoadTilesView> road_tiles;
     /// UI-MINIMAP-1 B2: the figures the minimap marks (collect_map_figures), every turn.
     std::shared_ptr<const std::vector<MapFigure>> map_figures;
     /// UI-HARVEST-ICON-1 B: the status icons over the local player's buildings
@@ -684,6 +714,12 @@ class PlayRunner {
     std::optional<sim::CityRef> developer_city_;
     /// UI-MINIMAP-1 B2: the territory last published (sim thread only).
     std::shared_ptr<const TerritoryView> territory_;
+    /// ROAD-GHOST-RCA-1: refresh_road_tiles' cost per call under ANNO_PUBLISH_STATS (sim thread).
+    std::vector<std::uint64_t> stat_road_tiles_us_;
+    /// ROAD-GHOST-RCA-1: the road tiles last published (sim thread only).
+    std::shared_ptr<const RoadTilesView> road_tiles_;
+    /// Takes every island's road tiles from the World (sim thread).
+    void refresh_road_tiles();
     /// The last published status icons (PlaySnapshot::status_icons); replaced only on a change.
     std::shared_ptr<const std::vector<StatusIconView>> status_icons_;
     void refresh_status_icons();

@@ -4011,8 +4011,10 @@ Goal setup is `0x10003f91`-`0x1000415f`, with the goal mark at `0x10004065`-`0x1
   through Original's checkerboard - the expected coverage, not this gap. This OQ stays scoped to building ghosts;
   road-ghost visibility while the answer is unsettled is report finding 13(a)'s likely cause, tracked as the UI
   lane's existing road-ghost flicker finding (report rows 2, 3), not this OQ.
-- **13(a)'s own outcome (ROAD-GHOST-FLICKER-1, 2026-11-29):** with the hold-last-shaped fix and the running-loop
-  answer in, a shore-to-sea road drag on `lan5`'s own territory boundary (1060,442)->(1042,442) shows no
+- **13(a)'s own outcome (ROAD-GHOST-FLICKER-1, 2026-11-29; that fix was rejected by the owner and replaced by
+  ROAD-GHOST-RCA-1, which shapes the ghost in the window, BUILDINGSOBJECTS 10.1 item 9, so the "lag, now fixed" reading
+  below refers to the rejected build):** with the hold-last-shaped fix and the running-loop answer in, a shore-to-sea
+  road drag on `lan5`'s own territory boundary (1060,442)->(1042,442) shows no
   sand-coloured patch in either Enhanced or Original water (pixel check, `tools/test/road_ghost_flicker_pixel_check.py`:
   mean-RGB distance to the sand reference ~75, well above the 30-"patch" cutoff, in both styles) -- consistent
   with 13(a) being the probe-answer lag, now fixed, so this OQ's deferral stands unchanged (road ghosts were

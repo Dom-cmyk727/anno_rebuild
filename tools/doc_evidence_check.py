@@ -320,6 +320,26 @@ def k_pe_xref(root, a):
     return va in pe_xrefs(fpath(root, a["module"]))
 
 
+def k_pe_dref(root, a):
+    """A data address (vtable, table, global) that some dword or call in the module points at."""
+    pe_sec(module(root, a), int(a["va"], 16))
+    return int(a["va"], 16) in pe_xrefs(fpath(root, a["module"]))
+
+
+def k_glob_size_sum(root, a):
+    d = fpath(root, a.get("dir", "."))
+    pat = a["pattern"].lower()
+    return sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if fnmatch.fnmatch(f.lower(), pat))
+
+
+def k_figur_record_count(root, a):
+    """Number of figure types that carry record a["record"]."""
+    import units_inventory  # noqa: E402
+    p = fpath(root, a.get("file", "FigurenHeader.dat"))
+    t = cached(("figraw", p), lambda: units_inventory.read(p))
+    return sum(1 for e in t.values() if a["record"] in e["records"])
+
+
 def k_pe_rtti(root, a):
     b = read(fpath(root, a["module"]))
     n = a["name"].encode("latin1")
@@ -452,6 +472,28 @@ def k_figur_count(root, a):
     return sum(1 for r in t.values() if r[f] == v)
 
 
+def k_figur_distinct_count(root, a):
+    """Number of distinct values of field a["field"] over all figure types."""
+    return len({r[a["field"]] for r in figures(root, a).values()})
+
+
+def k_x_figur_diff(root, a):
+    """Sorted ids (in both editions) whose records a["records"] differ in presence or bytes."""
+    import units_inventory  # noqa: E402
+    g = cached(("figraw", "gog"), lambda: units_inventory.read(fpath(DIRS["gog"], "FigurenHeader.dat")))
+    h = cached(("figraw", "he"), lambda: units_inventory.read(fpath(root, a.get("file", "FigurenHeader.dat"))))
+    return sorted(i for i in set(g) & set(h)
+                  if any(g[i]["records"].get(n) != h[i]["records"].get(n) for n in a["records"]))
+
+
+def k_x_figur_ids_differ(root, a):
+    """Number of figure ids that exist in only one edition."""
+    import units_inventory  # noqa: E402
+    g = cached(("figraw", "gog"), lambda: units_inventory.read(fpath(DIRS["gog"], "FigurenHeader.dat")))
+    h = cached(("figraw", "he"), lambda: units_inventory.read(fpath(root, a.get("file", "FigurenHeader.dat"))))
+    return len(set(g) ^ set(h))
+
+
 def k_figur(root, a):
     return figures(root, a)[a["id"]][a["field"]]
 
@@ -471,7 +513,7 @@ def k_x_inc_size_diffs(root, a):
 
 
 KINDS = {k[2:]: v for k, v in globals().items() if k.startswith("k_")}
-VA_KINDS = {"pe_bytes", "pe_cstr", "pe_ref_str", "pe_xref"}
+VA_KINDS = {"pe_bytes", "pe_cstr", "pe_ref_str", "pe_xref", "pe_dref"}
 
 
 # --- anchors -------------------------------------------------------------------------------------

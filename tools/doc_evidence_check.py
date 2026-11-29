@@ -38,6 +38,9 @@ import figuren  # noqa: E402,F401  (first, so buildings_inventory reuses this ch
 import tex  # noqa: E402
 import text  # noqa: E402
 import ui_layout  # noqa: E402
+import units_inventory  # noqa: E402
+# last: it puts a fixed checkout's tools/ first on sys.path; every sibling is imported before that
+import buildings_inventory  # noqa: E402
 
 EDITIONS = (("gog", "ANNO1503_GAME_DIR"), ("he", "ANNO1503_HE_DIR"))
 
@@ -334,7 +337,6 @@ def k_glob_size_sum(root, a):
 
 def k_figur_record_count(root, a):
     """Number of figure types that carry record a["record"]."""
-    import units_inventory  # noqa: E402
     p = fpath(root, a.get("file", "FigurenHeader.dat"))
     t = cached(("figraw", p), lambda: units_inventory.read(p))
     return sum(1 for e in t.values() if a["record"] in e["records"])
@@ -356,7 +358,6 @@ def k_pe_bits(root, a):
 
 def anlagen(root, a):
     p = fpath(root, a.get("file", "Anlagen.dat"))
-    import buildings_inventory  # noqa: E402  (lazy: only manifests with Anlagen claims pay for it)
     return cached(("anl", p), lambda: buildings_inventory.load(p))
 
 
@@ -409,7 +410,6 @@ def k_anlagen_record_str_count(root, a):
 
 def k_anlagen_objectpos_count(root, a):
     """Number of OBJECTPOS sub-records named a["name"] over all types."""
-    import buildings_inventory  # noqa: E402
     return sum(1 for r in anlagen_records(root, a).values() if "OBJECTPOS" in r
                for nm, _ in buildings_inventory.objectpos(r["OBJECTPOS"]) if nm == a["name"])
 
@@ -423,7 +423,6 @@ def k_anlagen_distinct(root, a):
 def k_x_anlagen_diff(root, a):
     """[types in both that differ, only GOG, only HE] between GOG Anlagen.dat and an HE file,
     by buildings_inventory.diff (footprint, flags, arrows, costs, radius, crop, upkeep, goods)."""
-    import buildings_inventory  # noqa: E402
     g = anlagen(DIRS["gog"], {"file": "Anlagen.dat"})
     _, nd, og, oo = buildings_inventory.diff(g, anlagen(root, a), {}, a.get("file", "Anlagen.dat"))
     return [nd, len(og), len(oo)]
@@ -443,7 +442,6 @@ def k_x_anlagen_placement_diff(root, a):
 
 def k_anlagen_group_count(root, a):
     """Types in buildings_inventory's PRODTYPE group a["group"] (the doc's own grouping)."""
-    import buildings_inventory  # noqa: E402
     return sum(1 for r in anlagen(root, a).values() if buildings_inventory.group_of(r["ptype"]) == a["group"])
 
 
@@ -459,7 +457,6 @@ def k_anlagen(root, a):
 
 def figures(root, a):
     p = fpath(root, a.get("file", "FigurenHeader.dat"))
-    import units_inventory  # noqa: E402
     return cached(("fig", p), lambda: {i: units_inventory.row(i, e) for i, e in
                                         units_inventory.read(p).items()})
 
@@ -479,7 +476,6 @@ def k_figur_distinct_count(root, a):
 
 def k_x_figur_diff(root, a):
     """Sorted ids (in both editions) whose records a["records"] differ in presence or bytes."""
-    import units_inventory  # noqa: E402
     g = cached(("figraw", "gog"), lambda: units_inventory.read(fpath(DIRS["gog"], "FigurenHeader.dat")))
     h = cached(("figraw", "he"), lambda: units_inventory.read(fpath(root, a.get("file", "FigurenHeader.dat"))))
     return sorted(i for i in set(g) & set(h)
@@ -488,10 +484,26 @@ def k_x_figur_diff(root, a):
 
 def k_x_figur_ids_differ(root, a):
     """Number of figure ids that exist in only one edition."""
-    import units_inventory  # noqa: E402
     g = cached(("figraw", "gog"), lambda: units_inventory.read(fpath(DIRS["gog"], "FigurenHeader.dat")))
     h = cached(("figraw", "he"), lambda: units_inventory.read(fpath(root, a.get("file", "FigurenHeader.dat"))))
     return len(set(g) ^ set(h))
+
+
+def figur_gfx_set(root, a):
+    """Zoom group a["group"] frame list of sprite set a.get("set", 0) of figure a["id"]."""
+    p = fpath(root, a.get("file", "FigurenHeader.dat"))
+    ents = cached(("figparse", p), lambda: {e["id"]: e for e in figuren.parse(read(p))[0]})
+    g = ents[a["id"]]["gfx"][a.get("set", 0)]
+    return next(s["frames"] for s in g["sets"] if s["group"] == a["group"])
+
+
+def k_figur_frame_count(root, a):
+    return len(figur_gfx_set(root, a))
+
+
+def k_figur_frame_size(root, a):
+    f = figur_gfx_set(root, a)[a.get("k", 0)]
+    return [f["width"], f["height"]]
 
 
 def k_figur(root, a):

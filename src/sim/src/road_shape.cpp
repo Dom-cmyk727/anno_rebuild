@@ -48,6 +48,7 @@ RoadShapeEntry road_shape(const RoadShapeTable& t, std::uint32_t family_id, unsi
 
 std::vector<ShapedRoad> reshape_road_path(const RoadShapeTable& t, const std::vector<TileXY>& path,
                                           const std::vector<std::uint32_t>& ids,
+                                          const std::vector<std::uint8_t>& rotations,
                                           const RoadAt& existing) {
     std::map<TileXY, std::size_t> on_path;
     for (std::size_t i = 0; i < path.size(); ++i) {
@@ -68,17 +69,19 @@ std::vector<ShapedRoad> reshape_road_path(const RoadShapeTable& t, const std::ve
         return m;
     };
     // A straight keeps the id it has (its cosmetic variant, OQ-901); any other piece takes the
-    // table's id in the tile's family.
-    const auto shaped = [&](std::uint32_t family_id, unsigned mask) {
+    // table's id in the tile's family. The table's rotation replaces the tile's own only for a
+    // non-zero mask (0x1007f230: `test al,al; jbe 0x1007f241` skips the load at 0x1007f236).
+    const auto shaped = [&](std::uint32_t family_id, unsigned mask, std::uint8_t own_rotation) {
         const RoadShapeEntry e = road_shape(t, family_id, mask);
         const bool straight = road_shaped_base(t, e.id) == std::optional{t.cobble_first};
         const bool was_straight = road_shaped_base(t, family_id) == std::optional{t.cobble_first};
-        return RoadShapeEntry{straight && was_straight ? family_id : e.id, e.rotation};
+        return RoadShapeEntry{straight && was_straight ? family_id : e.id,
+                              mask != 0 ? e.rotation : own_rotation};
     };
     std::vector<ShapedRoad> out;
     out.reserve(path.size());
     for (std::size_t i = 0; i < path.size(); ++i) {
-        const RoadShapeEntry e = shaped(ids.at(i), mask_at(path[i]));
+        const RoadShapeEntry e = shaped(ids.at(i), mask_at(path[i]), rotations.at(i));
         out.push_back({path[i], e.id, e.rotation});
     }
     std::map<TileXY, bool> seen;
@@ -92,7 +95,7 @@ std::vector<ShapedRoad> reshape_road_path(const RoadShapeTable& t, const std::ve
             if (!o || !road_shaped_base(t, o->id)) {
                 continue; // not a piece the reshaper places (or no road at all)
             }
-            const RoadShapeEntry e = shaped(o->id, mask_at(n));
+            const RoadShapeEntry e = shaped(o->id, mask_at(n), o->rotation);
             if (e.id != o->id || e.rotation != o->rotation) {
                 out.push_back({n, e.id, e.rotation});
             }

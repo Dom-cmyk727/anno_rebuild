@@ -533,18 +533,20 @@ std::vector<PlacementWire> shape_road_placements(const TypeRegistry& types,
     std::vector<std::size_t> at;
     std::vector<TileXY> path;
     std::vector<std::uint32_t> ids;
+    std::vector<std::uint8_t> rotations;
     for (std::size_t i = 0; i < out.size(); ++i) {
         const BuildingType* t = out[i].type.v != 0 ? types.find(out[i].type) : nullptr;
         if (t != nullptr && is_land_road(*t) && road_shaped_base(table, out[i].type.v)) {
             at.push_back(i);
             path.push_back({out[i].x, out[i].y});
             ids.push_back(out[i].type.v);
+            rotations.push_back(out[i].rotation);
         }
     }
     if (path.empty()) {
         return out;
     }
-    const std::vector<ShapedRoad> shaped = reshape_road_path(table, path, ids, existing);
+    const std::vector<ShapedRoad> shaped = reshape_road_path(table, path, ids, rotations, existing);
     for (std::size_t k = 0; k < at.size(); ++k) {
         out[at[k]].type = TypeId{shaped[k].id};
         out[at[k]].rotation = shaped[k].rotation;

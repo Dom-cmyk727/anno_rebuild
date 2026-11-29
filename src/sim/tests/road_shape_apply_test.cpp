@@ -130,6 +130,25 @@ TEST_CASE("road shape applied: laying beside an existing road rewrites the neigh
     CHECK(preview[1].type.v == 2527);
 }
 
+TEST_CASE("road shape applied: a lone tile is placed in the preview's (the cursor's) rotation") {
+    // ROAD-LONE-ROT-1 (owner, 2026-11-29: "matching rotation with preview window"): with no road
+    // neighbour the classifier keeps the record's own rotation (D: AnnoWelt 0x1007f230 `test
+    // al,al; jbe`), so the preview and the placed piece both show the cursor's rotation.
+    sim::World w = road_world(1);
+    for (std::uint8_t r = 0; r < 4; ++r) {
+        const std::int32_t x = 2 + 3 * r; // two tiles apart: no road neighbours
+        const sim::BuildCmd cmd = sim::make_road_drag_cmd(
+            kCity0, sim::TypeId{2520}, {kX0 + x, kY0 + 5}, {kX0 + x, kY0 + 5}, r);
+        const std::vector<sim::PlacementWire> preview = w.shape_road_path(kCity0, cmd.placements);
+        REQUIRE(preview.size() == 1);
+        CHECK(preview[0].type.v == 2520);
+        CHECK(preview[0].rotation == r);
+        REQUIRE(w.apply({sim::PlayerId{0}, cmd}).ok());
+        CHECK(at(w, x, 5).id == 2520);
+        CHECK(at(w, x, 5).rotation == r);
+    }
+}
+
 TEST_CASE("road shape applied: without road_rules the drag places what it was given") {
     sim::World w = road_world(0);
     REQUIRE(w.apply({sim::PlayerId{0}, drag({2, 2}, {5, 4})}).ok());

@@ -28,6 +28,8 @@ PIECE_OFFSET = {"straight": 0, "corner": 5, "cross": 6, "T": 7, "end": 8}
 STRAIGHT_VARIANTS = {COBBLE: 4, COBBLE + DIRT_OFFSET: 5}  # 2500-2503, 2520-2524
 # Mask (N=1, E=2, S=4, W=8) -> (piece, rotation); the same pieces as read from the shipped scenarios
 # (BUILDINGSOBJECTS 10.1 item 8), with the rotations the files left open.
+# Mask 0's rotation is never used: with no road neighbour the classifier keeps the tile's own rotation
+# (AnnoWelt 0x1007f228-0x1007f23d: `test al,al; jbe` skips the table's rotation; ROAD-GHOST-RCA-1, D).
 SHAPE = {  # the original's own table, AnnoWelt 0x100c9d90 (8 bytes per mask: id, rotation; D)
     0: ("straight", 3), 1: ("end", 1), 2: ("end", 0), 3: ("corner", 1), 4: ("end", 3),
     5: ("straight", 3), 6: ("corner", 0), 7: ("T", 1), 8: ("end", 2), 9: ("corner", 2),
@@ -71,6 +73,7 @@ def selftest():
     roads = {(0, 0), (1, 0), (1, 1)}  # an L: (0,0)-(1,0) east, then south
     assert SHAPE[mask_at(roads, 0, 0)] == ("end", 0)
     assert SHAPE[mask_at(roads, 1, 0)] == ("corner", 2) or SHAPE[mask_at(roads, 1, 0)][0] == "corner"
+    assert mask_at({(5, 5)}, 5, 5) == 0  # a lone tile: mask 0, which keeps its own rotation
     print("road_shape selftest ok")
     return 0
 
@@ -99,7 +102,10 @@ def corpus(game_dir, write=None, check=None):
                 c = classify(tid)
                 if c is None:
                     continue
-                piece, want = SHAPE[mask_at(roads, x, y)]
+                mask = mask_at(roads, x, y)
+                piece, want = SHAPE[mask]
+                if mask == 0:
+                    want = rot  # no road neighbour: the tile keeps its own rotation (0x1007f230)
                 t += 1
                 if c[1] == piece and same_rotation(piece, want, rot):
                     a += 1

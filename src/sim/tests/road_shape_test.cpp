@@ -47,6 +47,11 @@ std::vector<std::uint32_t> dirt(std::size_t n) {
     return std::vector<std::uint32_t>(n, kDirt);
 }
 
+/// The path records' own rotation bytes (the cursor's), all `r`.
+std::vector<std::uint8_t> rot(std::size_t n, std::uint8_t r = 0) {
+    return std::vector<std::uint8_t>(n, r);
+}
+
 } // namespace
 
 TEST_CASE("road shape: the table is the original's, folded per family") {
@@ -65,7 +70,7 @@ TEST_CASE("road shape: the table is the original's, folded per family") {
 TEST_CASE("road shape: an L turns its legs and places one corner") {
     // (0,0) -> (2,0) east, then (2,1) -> (2,2) south: the owner's L.
     const std::vector<TileXY> path{{0, 0}, {1, 0}, {2, 0}, {2, 1}, {2, 2}};
-    const auto r = anno::sim::reshape_road_path(kTable, path, dirt(5), none());
+    const auto r = anno::sim::reshape_road_path(kTable, path, dirt(5), rot(5), none());
     REQUIRE(r.size() == 5);
     CHECK(r[0] == ShapedRoad{{0, 0}, 2528, 0});  // end cap, open to the east (mask 2)
     CHECK(r[1] == ShapedRoad{{1, 0}, kDirt, 0}); // E+W straight
@@ -76,22 +81,27 @@ TEST_CASE("road shape: an L turns its legs and places one corner") {
 
 TEST_CASE("road shape: a T and a cross") {
     // A row (0,1)-(2,1) and a stub (1,0) north of its middle: T at (1,1), mask E+W+N = 11.
-    const auto t =
-        anno::sim::reshape_road_path(kTable, {{0, 1}, {1, 1}, {2, 1}, {1, 0}}, dirt(4), none());
+    const auto t = anno::sim::reshape_road_path(kTable, {{0, 1}, {1, 1}, {2, 1}, {1, 0}}, dirt(4),
+                                                rot(4), none());
     REQUIRE(t.size() == 4);
     CHECK(t[1] == ShapedRoad{{1, 1}, 2527, 2});
     // A plus: the centre has all four neighbours.
     const auto c = anno::sim::reshape_road_path(kTable, {{1, 0}, {1, 1}, {1, 2}, {0, 1}, {2, 1}},
-                                                dirt(5), none());
+                                                dirt(5), rot(5), none());
     CHECK(c[1] == ShapedRoad{{1, 1}, 2526, 3});
 }
 
-TEST_CASE("road shape: a lone tile and a straight keep their cosmetic variant") {
-    const auto lone = anno::sim::reshape_road_path(kTable, {{5, 5}}, {2522}, none());
-    REQUIRE(lone.size() == 1);
-    CHECK(lone[0] == ShapedRoad{{5, 5}, 2522, 3});
-    const auto run =
-        anno::sim::reshape_road_path(kTable, {{0, 0}, {1, 0}, {2, 0}}, {2521, 2523, 2524}, none());
+TEST_CASE("road shape: a lone tile keeps its variant and its own rotation") {
+    // ROAD-GHOST-RCA-1: mask 0 keeps the record's rotation byte (the cursor's), D AnnoWelt
+    // 0x1007f230 `test al,al; jbe` skips the table's rotation; the table's own mask-0 entry
+    // (2500, 3) is used only for its id. Every cursor rotation gives itself back.
+    for (std::uint8_t r = 0; r < 4; ++r) {
+        const auto lone = anno::sim::reshape_road_path(kTable, {{5, 5}}, {2522}, {r}, none());
+        REQUIRE(lone.size() == 1);
+        CHECK(lone[0] == ShapedRoad{{5, 5}, 2522, r});
+    }
+    const auto run = anno::sim::reshape_road_path(kTable, {{0, 0}, {1, 0}, {2, 0}},
+                                                  {2521, 2523, 2524}, rot(3), none());
     CHECK(run[1] == ShapedRoad{{1, 0}, 2523, 0});
 }
 
@@ -99,7 +109,7 @@ TEST_CASE("road shape: laying beside an existing road rewrites the neighbour") {
     // An existing N-S dirt straight at (1,0)-(1,2); a new road (0,1) joins its middle from the
     // west.
     const RoadAt w = world({{{1, 0}, {2528, 3}}, {{1, 1}, {kDirt, 3}}, {{1, 2}, {2528, 1}}});
-    const auto r = anno::sim::reshape_road_path(kTable, {{0, 1}}, dirt(1), w);
+    const auto r = anno::sim::reshape_road_path(kTable, {{0, 1}}, dirt(1), rot(1), w);
     REQUIRE(r.size() == 2);
     CHECK(r[0] == ShapedRoad{{0, 1}, 2528, 0}); // the new tile: end cap open to the east
     CHECK(r[1] == ShapedRoad{{1, 1}, 2527, 3}); // the neighbour: N+S+W, mask 13 -> T rotation 3
@@ -107,7 +117,7 @@ TEST_CASE("road shape: laying beside an existing road rewrites the neighbour") {
 
 TEST_CASE("road shape: cobblestone stays cobblestone, and a ramp connects but is not rewritten") {
     const RoadAt w = world({{{1, 0}, {2510, 0}}});
-    const auto r = anno::sim::reshape_road_path(kTable, {{0, 0}}, {2500}, w);
+    const auto r = anno::sim::reshape_road_path(kTable, {{0, 0}}, {2500}, rot(1), w);
     REQUIRE(r.size() == 1);
     CHECK(r[0] == ShapedRoad{{0, 0}, 2508, 0}); // cobblestone end cap toward the ramp
 }
@@ -165,9 +175,9 @@ TEST_CASE("road shape: agrees with the oracle over every shipped road tile" *
                 if (!base) {
                     continue;
                 }
-                const auto r = anno::sim::reshape_road_path(kTable, {p}, {obj.id}, [&](TileXY q) {
-                    return q == p ? std::optional<RoadObject>{} : at(q);
-                });
+                const auto r = anno::sim::reshape_road_path(
+                    kTable, {p}, {obj.id}, {obj.rotation},
+                    [&](TileXY q) { return q == p ? std::optional<RoadObject>{} : at(q); });
                 const auto want_base = anno::sim::road_shaped_base(kTable, r[0].id);
                 ++t;
                 const bool straight = want_base == std::optional<std::uint32_t>{2500};

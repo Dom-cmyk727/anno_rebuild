@@ -532,13 +532,13 @@ scripted rebuild session, **H** = HE pixels from the owner's recording.
    `+0x68` (`0x1007e154`). Only the structure was read; the table in item 8 is from files.
 8. **The shape table (P, from the shipped scenarios; D for the family arithmetic; since ROADS-2a also D: the original's
    own table at `AnnoWelt 0x100c9d90`, `docs/re/annowelt.md` "The road reshaper's classifier", equal piece for piece, with the
-   rotations: lone tile and N-S straight 3, cross 3; a road end is an end cap; only road ids connect).** Dirt id = cobblestone id + 20
+   rotations: N-S straight 3, cross 3; a lone tile keeps its own (the cursor's) rotation, `0x1007f230` (ROAD-GHOST-RCA-1); a road end is an end cap; only road ids connect).** Dirt id = cobblestone id + 20
    (`0x1007efcf`, `0x1007f0f3`). Over 28,233 dirt and 13,967 cobblestone tiles of 50 shipped `.sze` files
    (`cache/bref2/auto.py`; neighbour mask N=1, E=2, S=4, W=8):
 
    | Piece | Cobblestone / dirt ids | Class | Rotation 0 / 1 / 2 / 3 : neighbour mask |
    |---|---|---|---|
-   | straight (4 or 5 cosmetic variants) | 2500-2503 / 2520-2524 | `0x4186` | 10 (E+W) / 5 (N+S) / 10 / 5; a lone tile too |
+   | straight (4 or 5 cosmetic variants) | 2500-2503 / 2520-2524 | `0x4186` | 10 (E+W) / 5 (N+S) / 10 / 5; a lone tile (mask 0) keeps the cursor's rotation |
    | corner | 2505 / 2525 | `0x1186` | 6 (E+S) / 3 (N+E) / 9 (N+W) / 12 (S+W) |
    | cross | 2506 / 2526 | `0x1186` | 15 |
    | T | 2507 / 2527 | `0x1186` | 14 (no N) / 7 (no W) / 11 (no S) / 13 (no E) |
